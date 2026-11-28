@@ -10,6 +10,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/artex/llmrec"
@@ -74,6 +76,10 @@ type Config struct {
 	// 空 = 不发送。值由 transcript.WithSessionID 挂在请求 context 上,由 RoundTripper
 	// 读取填入,因此同一共享 provider 也能按会话发出不同的头值。
 	SessionHeaderKey string
+	// ProviderRouting 是 OpenRouter 的 "provider" 请求对象(JSON 文本),例如
+	// {"order":["deepinfra/fp8"],"allow_fallbacks":false}。只在请求发往 openrouter.ai
+	// 且请求体里还没有 provider 字段时注入;"" = 用 OpenRouter 默认路由。
+	ProviderRouting string
 	// Retry 是该配置解析后的重试参数(profile 覆盖 → 全局策略 → 内置默认,由
 	// server 侧解析)。三层的含义见 RetryConfig;零值 = 完全沿用内置默认。
 	Retry RetryConfig
@@ -254,7 +260,7 @@ func (c Config) Provider() string {
 // limiter lives on the single provider instance — so planner + all workers +
 // main agent (which share this provider) are bounded by one shared rate limit.
 func (c Config) NewProvider() (llm.Provider, error) {
-	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey)
+	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.ProviderRouting)
 	if err != nil {
 		return nil, err
 	}
@@ -333,6 +339,9 @@ type quotaAwareTransport struct {
 	// carries; its value is the session id read from the request context. Empty
 	// disables it. See Config.SessionHeaderKey.
 	sessionHeaderKey string
+	// providerRouting is the parsed OpenRouter "provider" object injected into
+	// requests to openrouter.ai; nil = none. See Config.ProviderRouting.
+	providerRouting map[string]any
 }
 
 func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -345,6 +354,7 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 			req.Header.Set(t.sessionHeaderKey, sid)
 		}
 	}
+	patchProviderRequest(req, t.providerRouting)
 	// When LLM recording is on, the Recorder puts a Capture on the context so the
 	// raw wire bodies can be persisted. This is the only layer that still sees
 	// them: norma builds the request body internally and decodes the SSE response
@@ -352,8 +362,13 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 	capt := llmrec.CaptureFrom(req.Context())
 	capt.SetRequest(requestBodySnapshot(req))
 
+	// Per-provider concurrency slot: held for the whole request + response stream
+	// (released on body close), shared across every profile on this host.
+	relSlot := sync.OnceFunc(acquireHost(req.URL.Host))
+
 	resp, err := t.base.RoundTrip(req)
 	if err != nil || resp == nil {
+		relSlot()
 		return resp, err
 	}
 	// Tee rather than read: a 200 is an SSE stream that must keep streaming. The
@@ -362,8 +377,11 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 	resp.Body = capt.TeeResponse(resp.StatusCode, resp.Body)
 
 	if resp.StatusCode != http.StatusTooManyRequests {
+		resp.Body = &releaseOnClose{rc: resp.Body, rel: relSlot}
 		return resp, nil
 	}
+	// 429 is buffered below and the request is done — free the slot now.
+	relSlot()
 	body, readErr := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
@@ -397,7 +415,80 @@ func requestBodySnapshot(req *http.Request) string {
 	return string(b)
 }
 
-func quotaAwareHTTPClient(proxy, sessionHeaderKey string) (*http.Client, error) {
+// patchProviderRequest applies provider-specific wire fixes directly inside
+// Artex so official endpoints need no external proxy:
+//  1. Anthropic official API (api.anthropic.com /v1/messages): inject top-level
+//     automatic prompt caching ("cache_control":{"type":"ephemeral"}) so both
+//     system prompts and multi-turn tool-result histories hit cache (~85-99%)
+//     even when DynamicBoundary is 0.
+//  2. Venice official API (api.venice.ai /chat/completions): set a non-default
+//     User-Agent (Cloudflare) and disable Venice's injected default system prompt
+//     ("venice_parameters":{"include_venice_system_prompt":false}).
+func patchProviderRequest(req *http.Request, providerRouting map[string]any) {
+	if req == nil || req.URL == nil || req.Method != http.MethodPost {
+		return
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	path := req.URL.Path
+	isAnthropic := host == "api.anthropic.com" && strings.HasSuffix(path, "/v1/messages")
+	isVeniceAPI := host == "api.venice.ai" && strings.HasSuffix(path, "/chat/completions")
+	isOpenRouter := (host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai")) &&
+		(strings.HasSuffix(path, "/chat/completions") || strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/messages"))
+	if !isAnthropic && !isVeniceAPI && !isOpenRouter {
+		return
+	}
+	if isVeniceAPI && req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", "artex-client/1.0")
+	}
+	if req.Body == nil {
+		return
+	}
+	raw, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+	if err != nil {
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err == nil && payload != nil {
+		changed := false
+		if isAnthropic {
+			if _, exists := payload["cache_control"]; !exists {
+				payload["cache_control"] = map[string]any{"type": "ephemeral"}
+				changed = true
+			}
+		}
+		if isOpenRouter {
+			if _, exists := payload["provider"]; !exists && providerRouting != nil {
+				payload["provider"] = providerRouting
+				changed = true
+			}
+			// Ask OpenRouter for full usage accounting (incl. prompt_tokens_details.cached_tokens)
+			// so prompt-cache hits are recorded in the token ledger.
+			if _, exists := payload["usage"]; !exists {
+				payload["usage"] = map[string]any{"include": true}
+				changed = true
+			}
+		}
+		if isVeniceAPI {
+			if _, exists := payload["venice_parameters"]; !exists {
+				payload["venice_parameters"] = map[string]any{"include_venice_system_prompt": false}
+				changed = true
+			}
+		}
+		if changed {
+			if updated, merr := json.Marshal(payload); merr == nil {
+				raw = updated
+			}
+		}
+	}
+	req.Body = io.NopCloser(bytes.NewReader(raw))
+	req.ContentLength = int64(len(raw))
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(raw)), nil
+	}
+}
+
+func quotaAwareHTTPClient(proxy, sessionHeaderKey, providerRouting string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
@@ -416,7 +507,33 @@ func quotaAwareHTTPClient(proxy, sessionHeaderKey string) (*http.Client, error) 
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
-	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey)}}, nil
+	routing, err := ParseProviderRouting(providerRouting)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Transport: quotaAwareTransport{
+		base:             transport,
+		sessionHeaderKey: strings.TrimSpace(sessionHeaderKey),
+		providerRouting:  routing,
+	}}, nil
+}
+
+// ParseProviderRouting validates an OpenRouter "provider" object given as JSON text.
+// "" (or "{}") means no routing and returns nil. Anything other than a JSON object is
+// rejected so a typo never silently reaches every request.
+func ParseProviderRouting(raw string) (map[string]any, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var routing map[string]any
+	if err := json.Unmarshal([]byte(raw), &routing); err != nil || routing == nil {
+		return nil, fmt.Errorf("llm: provider routing must be a JSON object: %v", err)
+	}
+	if len(routing) == 0 {
+		return nil, nil
+	}
+	return routing, nil
 }
 
 // logTestConnection prints the raw HTTP status code(s) and response body of a

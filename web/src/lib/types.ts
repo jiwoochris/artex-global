@@ -21,6 +21,9 @@ export interface Task {
   last_activity_unix?: number; // unix seconds of the last activity (0/undef if none)
   paused?: boolean;
   queued?: boolean;
+  queue_position?: number; // 1-based admission order among queued tasks (newer backends only)
+  queued_at_unix?: number; // when the task entered the queue, unix seconds
+  priority?: number; // manual queue priority (higher = admitted sooner; 0 = default FIFO)
   active?: boolean;
   in_flight?: number;
   findings?: { critical: number; high: number; medium: number; low: number }; // 已登记漏洞数(按严重度分档)
@@ -39,6 +42,9 @@ export interface Task {
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
   coverage_enabled?: boolean; // 资产覆盖度功能开关(创建时定,默认开)；false=不计算/不展示覆盖度
+  copy_of_task_id?: string; // the task this one was copied from ("rerun with another model")
+  timeout_seconds?: number; // task-level timeout, 0 = none
+  plan_heartbeat_seconds?: number; // planner heartbeat interval
 }
 
 export interface TaskCategory {
@@ -1057,6 +1063,8 @@ export interface LLMProfile {
   // 自定义会话头名：非空时每次请求带该 HTTP 头，头值=当前会话/意图的 session id。
   // ""=不发送。用于按 session-id 头做提示缓存/粘性路由的网关。
   session_header_key?: string;
+  provider_routing?: string; // OpenRouter "provider" object as JSON text; "" = default routing
+  cache_check?: string; // last prompt-cache check result as JSON ("" = never checked)
   // 本配置对重试的覆盖（建连/空响应/同 provider 安全窗口）。留空/全 0 = 跟随全局策略。
   retry?: LLMRetryOverride;
 }
@@ -1612,4 +1620,29 @@ export interface InterceptExecution {
   session: string;
   seq: number;
   items: Activity[];
+}
+
+// One provider serving an OpenRouter model (GET /api/llm/openrouter/endpoints).
+export interface OpenRouterEndpoint {
+  tag: string; // value for provider.order/only, e.g. "deepinfra/fp8"
+  provider_name: string;
+  quantization?: string;
+  context_length?: number;
+  max_completion_tokens?: number;
+  prompt_price?: string; // USD per token
+  completion_price?: string; // USD per token
+  status: number; // 0 = available
+  uptime_last_30m?: number;
+}
+
+// Result of POST /api/llm/profiles/{id}/cache-check: the same long prompt sent twice;
+// the second call's cached share shows whether prompt caching works for the profile.
+export interface CacheCheckResult {
+  ok: boolean;
+  cached: boolean;
+  hit_pct: number;
+  provider?: string;
+  calls: { prompt_tokens: number; cached_tokens: number; latency_ms: number }[];
+  error?: string;
+  checked_at: string;
 }

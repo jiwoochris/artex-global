@@ -1272,7 +1272,9 @@
     "range": "{from}–{to} / 全 {total} 件",
     "empty": "全 0 件",
     "prev": "前のページ",
-    "next": "次のページ"
+    "next": "次のページ",
+    "scrollForMore": "下にスクロールしてさらに読み込む",
+    "allLoaded": "すべて読み込み済み"
   },
   "findings": {
     "title": "脆弱性",
@@ -2430,7 +2432,15 @@
       "runningWorker": "実行中の Worker",
       "created": "作成日時",
       "duration": "実行時間",
-      "actions": "操作"
+      "actions": "操作",
+      "model": "モデル",
+      "findingsShort": "C/H/M/L",
+      "goalProgressShort": "目標",
+      "runningWorkerShort": "W",
+      "tokensTitle": "使用トークン：入力 + 出力 + キャッシュ読み取り",
+      "priority": "優先度",
+      "priorityShort": "優先",
+      "priorityTitle": "手動キュー優先度 — 緑ほど重要"
     },
     "delete": {
       "detailAssets": "資産 {n}件を削除",
@@ -2475,7 +2485,15 @@
       "resumeTask": "タスクを再開",
       "pauseTask": "タスクを一時停止",
       "controlDisabled": "この状態では一時停止も再開もできません",
-      "archiveAria": "タスク #{id} をアーカイブ"
+      "archiveAria": "タスク #{id} をアーカイブ",
+      "modelDefault": "デフォルト",
+      "openFindings": {
+        "critical": "このタスクの重大な脆弱性を開く",
+        "high": "このタスクの高リスクの脆弱性を開く",
+        "medium": "このタスクの中リスクの脆弱性を開く",
+        "low": "このタスクの低リスクの脆弱性を開く"
+      },
+      "queuePosition": "キュー内の順番: {position}"
     },
     "archiveBlock": {
       "queued": "待機中のタスクは、先に一時停止してください",
@@ -2738,7 +2756,44 @@
       "validateSourceLimit": "ソースタスクは最大 {max} 件まで関連付けできます",
       "createdToast": "タスクを作成しました",
       "createFailed": "作成に失敗しました: {msg}"
-    }
+    },
+    "contextMenu": {
+      "openNewTab": "新しいタブで開く",
+      "switchModel": "モデルを切り替え",
+      "changeCategory": "カテゴリに移動",
+      "copyId": "タスクIDをコピー",
+      "copyName": "タスク名をコピー",
+      "copiedId": "タスクID #{id}をコピーしました",
+      "copiedName": "タスク名をコピーしました",
+      "modelUpdated": "タスク#{id}のモデルを{model}に設定しました",
+      "modelFailed": "モデルの変更に失敗しました: {msg}",
+      "categoryUpdated": "タスク#{id}を{target}に移動しました",
+      "categoryFailed": "カテゴリの移動に失敗しました: {msg}",
+      "archive": "タスクをアーカイブ",
+      "delete": "タスクを削除",
+      "noProfiles": "LLMプロファイルが設定されていません",
+      "bulkPin": "{count}件のタスクをピン留め",
+      "bulkUnpin": "{count}件のタスクのピン留めを解除",
+      "bulkPinDone": "{count}件のタスクのピン留めを更新しました",
+      "bulkModelUpdated": "{count}件のタスクを{model}に設定",
+      "bulkCopyIds": "{count}件のタスクIDをコピー",
+      "bulkCopiedIds": "{count}件のタスクIDをコピーしました",
+      "bulkFailed": "{count}件のタスクが失敗しました：{items}"
+    },
+    "selectedFirst": "選択中を上に表示",
+    "scrollLeft": "テーブルを左にスクロール",
+    "scrollRight": "テーブルを右にスクロール",
+    "resizeColumn": "ドラッグして列幅を変更し、ダブルクリックで列幅をリセット",
+    "resetColumnWidths": "列幅をリセット",
+    "resetColumnOrder": "列の順序をリセット",
+    "priority": {
+      "edit": "優先度を設定",
+      "moveUp": "キューで上へ",
+      "moveDown": "キューで下へ",
+      "setFailed": "優先度の更新に失敗しました: {msg}"
+    },
+    "sortByPriority": "重要度順",
+    "sortByPriorityTitle": "優先度で並べ替え（重要な順）"
   },
   "chatSendMode": {
     "option": {
@@ -3230,6 +3285,12 @@
       "title": "表示言語",
       "desc": "画面の文言と、エージェントが書くレポート・要約・会話応答の言語です。選択すると即座に反映され、別途保存する必要はありません。画面の文言の言語はこのブラウザにのみ保存されるため、ブラウザを変更したりサイトデータを消去したりした場合は選び直す必要があります。エージェントの出力言語はサーバーに保存されるため、別のブラウザからアクセスしてもそのまま適用されます。",
       "label": "言語"
+    },
+    "taskListScroll": {
+      "title": "リストのスクロール",
+      "desc": "オンにすると、タスクと脆弱性のリストは下にスクロールするたびに行を自動で追加読み込みします。オフにすると、番号付きページに戻ります。<br></br>この設定は<b>このブラウザにのみ保存</b>され、アカウントには同期されません。",
+      "on": "無限スクロール",
+      "off": "番号付きページ"
     }
   },
   "llmPage": {
@@ -3240,7 +3301,8 @@
       "new": "新規作成",
       "tab": {
         "profiles": "モデル設定",
-        "retry": "再試行とバックオフ"
+        "retry": "再試行とバックオフ",
+        "concurrency": "同時実行数"
       },
       "empty": "モデル設定がまだありません。右上の「新規作成」から最初の設定を追加してください。",
       "toast": {
@@ -3249,7 +3311,10 @@
         "cannotDeleteActive": "現在有効な設定は削除できません",
         "deleted": "削除しました: {name}",
         "deleteFailed": "削除に失敗しました: {msg}"
-      }
+      },
+      "searchPlaceholder": "名前、モデル、プロバイダー、または URL を検索",
+      "searchCount": "{shown}/{total}",
+      "searchEmpty": "検索条件に一致するプロファイルはありません。"
     },
     "card": {
       "proxy": "プロキシ {proxy}",
@@ -3488,6 +3553,16 @@
         "saved": "保存しました。即座に適用されます (現在進行中のこの呼び出しは以前の値をそのまま使います)",
         "saveFailed": "保存に失敗しました: {msg}"
       }
+    },
+    "concurrency": {
+      "hint": "プロバイダーごとに同時実行するリクエスト数を制限します。制限はホスト単位で、そのホストのすべてのプロファイルで共有されます（例: api.z.ai のすべてのプロファイル）。空 = 無制限。",
+      "empty": "プロバイダーがまだありません。先に LLM プロファイルを追加してください。",
+      "profileCount": "{count} プロファイル",
+      "unlimited": "∞",
+      "save": "保存",
+      "saved": "同時実行数の上限を保存しました",
+      "saveFailed": "保存に失敗しました: {msg}",
+      "unlimitedNote": "0 または空 = 無制限"
     }
   },
   "notifyPage": {
@@ -3854,5 +3929,108 @@
     "evidence": "証拠",
     "rootCause": "根本原因分析",
     "remediation": "修正の推奨事項"
+  },
+  "taskRerun": {
+    "menuTrigger": "再実行",
+    "copyAction": "別のモデルで再実行",
+    "continueAction": "別のモデルで続行",
+    "copyTitle": "タスク #{id} を別のモデルで再実行",
+    "copyDesc": "同じ説明、目標、カテゴリ、ソースタスク、企業、インターセプトルールを持つ新しいタスクを作成し、選択したモデルで実行します。モデル名はタスク名の末尾に追加されます。元のタスクは変更されません。",
+    "continueTitle": "タスク #{id} を別のモデルで続行",
+    "continueDesc": "このタスクを選択したモデルに切り替え、停止したところから続行します。実行中のタスクは次のステップからそのモデルを使用し、一時停止中のタスクは再開され、完了済みのタスクは起動されてプランナーが新しいモデルで目標を再確認します。",
+    "modelLabel": "モデル",
+    "modelPlaceholder": "モデルを選択",
+    "currentModel": "現在",
+    "newName": "新しいタスク名",
+    "cancel": "キャンセル",
+    "confirmCopy": "作成して開始",
+    "confirmContinue": "切り替えて続行",
+    "copied": "タスク #{id} を {model} で作成しました",
+    "open": "開く",
+    "copyFailed": "コピーを作成できませんでした: {msg}",
+    "continued": "タスク #{id} は {model} で続行します",
+    "switchedOnly": "タスク #{id} を {model} に切り替えましたが、起動する目標がありません",
+    "continueFailed": "続行できませんでした: {msg}",
+    "bulkCopyTitle": "別のモデルで {count} 件のタスクを再実行",
+    "bulkContinueTitle": "別のモデルで {count} 件のタスクを続行",
+    "bulkCopyDesc": "選択した各タスクについて、同じテスト定義を使用し、選択したモデルで新しいタスクを1件作成します。各タスク名にはモデル名が追加されます。同時実行数の上限に達している場合、新しいタスクはキューで待機します。",
+    "bulkContinueDesc": "選択したタスクを、選択したモデルに切り替えます。次に何が起こるかは各タスクのステータスによって異なり、以下のグループごとに表示されます。除外するグループのチェックを外してください。",
+    "group": {
+      "active": "{count} 件が実行中またはキュー待ち",
+      "paused": "{count} 件が一時停止中",
+      "finished": "{count} 件が終了（完了、失敗、またはタイムアウト）",
+      "created": "{count} 件が未開始"
+    },
+    "groupEffect": {
+      "copy": "各タスクの新しいコピーを開始します。元のタスクは変更されません。",
+      "active": "次のステップから新しいモデルを使用します。",
+      "paused": "モデルを切り替えて、タスクを再開します。",
+      "finished": "モデルを切り替え、タスクを起動してプランナーに目標を再確認させます。トークンを再度消費します。",
+      "created": "モデルを切り替え、そのモデルでタスクを開始します。"
+    },
+    "bulkConfirmCopy": "{count} 件のタスクを作成",
+    "bulkConfirmContinue": "{count} 件のタスクを続行",
+    "bulkProgress": "{done}/{total}…",
+    "bulkCopied": "{count} 件の新しいタスクを {model} で作成しました",
+    "bulkContinued": "{count} 件のタスクを {model} で続行します",
+    "bulkFailed": "{count} 件のタスクに失敗しました：{items}",
+    "startNow": "すぐに開始",
+    "startNowOn": "確認すると、新しいモデルですぐに実行されます。",
+    "startNowOffCopy": "コピーは一時停止状態で作成されます。後で一覧から開始できます。",
+    "startNowOffContinue": "モデルのみが切り替わり、タスクは再開も起動もされません。",
+    "copyBadge": "タスク #{id} のコピー",
+    "copyBadgeTitle": "タスク #{id}：{name} からコピー"
+  },
+  "llmSource": {
+    "api": "API",
+    "local": "ローカル",
+    "apiHint": "APIキーで Venice API に直接接続：従量制で、トークン単位で課金されます。"
+  },
+  "openRouter": {
+    "title": "OpenRouter プロバイダー",
+    "hint": "このモデルを提供するプロバイダーを、優先順位の高い順に選択してください。リストは OpenRouter からリアルタイムで取得されます。何も選択しない場合は、OpenRouter が自動的に選択します。",
+    "reload": "プロバイダーを再読み込み",
+    "loadFailed": "プロバイダーを読み込めませんでした：{error}",
+    "needModel": "プロバイダーを表示するには、author/model のような OpenRouter モデル ID を入力してください。",
+    "notListed": "OpenRouter の一覧から削除されています",
+    "none": "OpenRouter はこのモデルのプロバイダーを掲載していません。",
+    "priceTitle": "100万トークンあたりの入力 / 出力価格",
+    "mode": {
+      "prefer": "これらを順番に優先",
+      "only": "これらのみを使用"
+    },
+    "allowFallbacks": "他のプロバイダーにフォールバックする",
+    "sort": {
+      "none": "並べ替えなし",
+      "price": "安い順",
+      "throughput": "スループットが高い順",
+      "latency": "レイテンシーが低い順"
+    },
+    "auto": "自動（OpenRouter ルーティング）",
+    "cardLabel": "プロバイダー：",
+    "summary": {
+      "only": "のみ",
+      "noFallback": "フォールバックなし"
+    },
+    "loading": "プロバイダーを読み込み中…",
+    "saved": "{name} のプロバイダーを更新しました",
+    "saveFailed": "プロバイダーを更新できませんでした：{msg}",
+    "cacheCheck": {
+      "button": "プロンプトキャッシュを確認",
+      "title": "同じ長いプロンプトを2回送信し、2回目の呼び出しのどれだけがプロンプトキャッシュから読み取られたかを測定します。数千個の入力トークンを消費します。",
+      "hit": "キャッシュヒット：繰り返し呼び出しの {pct}% がキャッシュから読み取られました（{provider}）",
+      "miss": "キャッシュヒットなし：繰り返し呼び出しはキャッシュから提供されませんでした（{provider}）",
+      "failed": "キャッシュ確認に失敗しました：{error}",
+      "usageLabel": "キャッシュ {pct}%",
+      "usageTitle": "実際の使用状況：{calls}回の呼び出しで、{input}個の入力トークンのうち{cached}個がプロンプトキャッシュから読み取られました。",
+      "checkLabel": "キャッシュ {pct}%（確認）",
+      "noHitLabel": "キャッシュヒットなし（確認）",
+      "failedLabel": "キャッシュ確認に失敗",
+      "checkTitle": "前回のキャッシュ確認（{when}、{provider}）：繰り返し呼び出しで、{prompt}個のプロンプトトークンのうち{cached}個がキャッシュから読み取られました。"
+    }
+  },
+  "freeMode": {
+    "badge": "無料",
+    "tooltip": "ARTEX-Free：無料モデルのみ利用できます。"
   }
 }

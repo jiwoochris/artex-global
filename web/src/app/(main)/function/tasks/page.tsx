@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   DndContext,
@@ -21,7 +22,15 @@ import {
   ArrowDownIcon,
   ArrowUpDownIcon,
   ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  CopyPlusIcon,
+  CpuIcon,
+  ExternalLinkIcon,
   EyeIcon,
   FolderInputIcon,
   GripVerticalIcon,
@@ -37,6 +46,7 @@ import {
   SearchIcon,
   SlidersHorizontalIcon,
   StarIcon,
+  StepForwardIcon,
   TagsIcon,
   Trash2Icon,
   Undo2Icon,
@@ -46,9 +56,16 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { ProfileOptionLabel, useLLMSourceLabel } from "@/components/llm-source-badge";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
+import {
+  BulkTaskModelRerunDialog,
+  CopyOfBadge,
+  TaskModelRerunDialog,
+  type TaskRerunMode,
+} from "@/components/task-model-rerun-dialog";
 import { TaskTemplateControls } from "@/components/task-template-controls";
 import {
   AlertDialog,
@@ -78,6 +95,17 @@ import {
   ComboboxValue,
 } from "@/components/ui/combobox";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -87,6 +115,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   Field,
@@ -120,6 +158,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, api } from "@/lib/api";
+import { pickableProfiles, useFreeMode } from "@/lib/free-mode";
+import { setSelectedFirst, useListInfiniteScroll, useSelectedFirst } from "@/lib/list-scroll";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
@@ -252,9 +292,34 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   return null;
 }
 
-type TaskSortField = "id" | "created" | "duration" | "status";
+type TaskSortField =
+  | "id"
+  | "priority"
+  | "name"
+  | "model"
+  | "created"
+  | "duration"
+  | "status"
+  | "goals"
+  | "findings"
+  | "workers"
+  | "tokens";
 
-const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
+const TASK_SORT_FIELDS: readonly TaskSortField[] = [
+  "id",
+  "priority",
+  "name",
+  "model",
+  "created",
+  "duration",
+  "status",
+  "goals",
+  "findings",
+  "workers",
+  "tokens",
+];
+// Text columns read naturally A→Z on the first click; numeric ones start with the largest.
+const TEXT_SORT_FIELDS = new Set<TaskSortField>(["name", "model"]);
 const TASK_SORT_PREFERENCE_KEY = "artex_task_list_sort";
 const TASK_FILTER_PREFERENCE_KEY = "artex_task_list_filters";
 
@@ -274,7 +339,40 @@ function taskCreatedUnix(task: Task): number {
   return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000);
 }
 
-function compareTasks(left: Task, right: Task, field: TaskSortField, direction: SortDirection, nowSec: number): number {
+function taskDisplayName(task: Task): string {
+  return (task.name?.trim() || task.description).trim();
+}
+
+function taskTokenTotal(task: Task): number {
+  const tokens = task.tokens;
+  if (!tokens) return 0;
+  return tokens.input_tokens + tokens.output_tokens + tokens.cache_read_tokens;
+}
+
+function compareFindings(left: Task, right: Task): number {
+  const a = left.findings;
+  const b = right.findings;
+  return (
+    (a?.critical ?? 0) - (b?.critical ?? 0) ||
+    (a?.high ?? 0) - (b?.high ?? 0) ||
+    (a?.medium ?? 0) - (b?.medium ?? 0) ||
+    (a?.low ?? 0) - (b?.low ?? 0)
+  );
+}
+
+function compareGoals(left: Task, right: Task): number {
+  const ratio = (task: Task) => (task.goals_total ? (task.goals_met ?? 0) / task.goals_total : 0);
+  return ratio(left) - ratio(right) || (left.goals_total ?? 0) - (right.goals_total ?? 0);
+}
+
+function compareTasks(
+  left: Task,
+  right: Task,
+  field: TaskSortField,
+  direction: SortDirection,
+  nowSec: number,
+  modelOf: (task: Task) => string,
+): number {
   const leftPinned = taskIsPinned(left);
   const rightPinned = taskIsPinned(right);
   if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
@@ -291,13 +389,64 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
       compared = taskDuration(left, nowSec) - taskDuration(right, nowSec);
       break;
     case "status":
-      compared = (TASK_STATUS_RANK.get(left.status) ?? 0) - (TASK_STATUS_RANK.get(right.status) ?? 0);
+      compared =
+        (TASK_STATUS_RANK.get(left.status) ?? 0) - (TASK_STATUS_RANK.get(right.status) ?? 0) ||
+        // Inside the queue, keep admission order (#1 first in ascending order).
+        (left.queue_position ?? 0) - (right.queue_position ?? 0);
+      break;
+    case "name":
+      compared = taskDisplayName(left).localeCompare(taskDisplayName(right), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+      break;
+    case "model":
+      compared = modelOf(left).localeCompare(modelOf(right), undefined, { numeric: true, sensitivity: "base" });
+      break;
+    case "goals":
+      compared = compareGoals(left, right);
+      break;
+    case "findings":
+      compared = compareFindings(left, right);
+      break;
+    case "workers":
+      compared = (left.in_flight ?? 0) - (right.in_flight ?? 0);
+      break;
+    case "tokens":
+      compared = taskTokenTotal(left) - taskTokenTotal(right);
+      break;
+    case "priority":
+      compared = (left.priority ?? 0) - (right.priority ?? 0);
       break;
     default:
       compared = compareTaskIDs(left.id, right.id);
   }
   if (compared !== 0) return direction === "asc" ? compared : -compared;
   return -compareTaskIDs(left.id, right.id);
+}
+
+function resolveTaskModel(
+  task: Task,
+  profileMap: Map<number, LLMProfile>,
+  defaultProfile?: LLMProfile,
+): {
+  profile?: LLMProfile;
+  isDefault: boolean;
+  extraCount: number;
+  chainLabel: string;
+} {
+  const chain = task.llm_profile_ids ?? [];
+  const explicitId = task.active_llm_profile_id ?? task.llm_profile_id ?? chain[0];
+  const profile = explicitId != null ? profileMap.get(explicitId) : defaultProfile;
+  const isDefault = explicitId == null;
+  const extraCount = chain.length > 1 ? chain.length - 1 : 0;
+  const chainNames = chain
+    .map((id) => {
+      const p = profileMap.get(id);
+      return p ? `${p.name} (${p.model})` : `#${id}`;
+    })
+    .join(" → ");
+  return { profile, isDefault, extraCount, chainLabel: chainNames };
 }
 
 export default function TasksPage() {
@@ -307,6 +456,7 @@ export default function TasksPage() {
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
   const [categoriesLoaded, setCategoriesLoaded] = React.useState(false);
+  const [llmProfiles, setLlmProfiles] = React.useState<LLMProfile[]>([]);
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<TaskStatus | "all">("all");
   const [categoryFilter, setCategoryFilter] = React.useState("all");
@@ -320,6 +470,15 @@ export default function TasksPage() {
   const { field: sortField, direction: sortDirection } = sortPreference;
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(20);
+  // Infinite scroll (Settings → task list): show the first visibleCount rows and reveal
+  // pageSize more each time the sentinel under the table nears the viewport.
+  const infiniteScroll = useListInfiniteScroll();
+  const [visibleCount, setVisibleCount] = React.useState(20);
+  // Selected tasks float to the top (toolbar switch). floatIds lags the live selection
+  // while a drag-select is in progress so rows never move under the pointer.
+  const selectedFirst = useSelectedFirst();
+  const [dragActive, setDragActive] = React.useState(false);
+  const [floatIds, setFloatIds] = React.useState<Set<string>>(() => new Set());
   const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
   const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
@@ -353,6 +512,29 @@ export default function TasksPage() {
     );
   }, [categoryFilter, filtersHydrated, statusFilter]);
 
+  const profileMap = React.useMemo(() => {
+    const map = new Map<number, LLMProfile>();
+    for (const p of llmProfiles) {
+      const idNum = Number(p.id);
+      if (Number.isFinite(idNum)) map.set(idNum, p);
+    }
+    return map;
+  }, [llmProfiles]);
+
+  const defaultLLMProfile = React.useMemo(() => llmProfiles.find((p) => p.is_default), [llmProfiles]);
+
+  // ARTEX-Free: model pickers offer only cost-free profiles. Resolution/display keeps the
+  // full list (profileMap / defaultLLMProfile) so tasks already run on a paid model still
+  // render their real model.
+  const freeMode = useFreeMode();
+  const pickerProfiles = React.useMemo(() => pickableProfiles(llmProfiles, freeMode), [llmProfiles, freeMode]);
+
+  const sourceLabelOf = useLLMSourceLabel();
+  // For the "copy of #id" badge: the original's display name.
+  const taskNameById = React.useMemo(
+    () => new Map(tasks.map((task) => [task.id, task.name?.trim() || task.description])),
+    [tasks],
+  );
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((t) => {
@@ -365,25 +547,38 @@ export default function TasksPage() {
       )
         return false;
       if (!q) return true;
+      const resolved = resolveTaskModel(t, profileMap, defaultLLMProfile);
       return (
         (t.name ?? "").toLowerCase().includes(q) ||
         (t.category_name ?? "").toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         t.goal.toLowerCase().includes(q) ||
-        t.id.toLowerCase().includes(q)
+        t.id.toLowerCase().includes(q) ||
+        (resolved.profile?.model ?? "").toLowerCase().includes(q) ||
+        (resolved.profile?.name ?? "").toLowerCase().includes(q) ||
+        (resolved.profile ? sourceLabelOf(resolved.profile).toLowerCase().includes(q) : false)
       );
     });
-  }, [tasks, query, statusFilter, categoryFilter]);
+  }, [tasks, query, statusFilter, categoryFilter, profileMap, defaultLLMProfile, sourceLabelOf]);
 
   const sortNowSec = sortField === "duration" ? nowSec : 0;
   const ordered = React.useMemo(() => {
-    return [...filtered].sort((left, right) => compareTasks(left, right, sortField, sortDirection, sortNowSec));
-  }, [filtered, sortDirection, sortField, sortNowSec]);
+    // Tasks on the default profile sort last by model ("~" after letters).
+    const modelOf = (task: Task) => {
+      const profile = resolveTaskModel(task, profileMap, defaultLLMProfile).profile;
+      return profile ? profile.model || profile.name : "~";
+    };
+    const sorted = [...filtered].sort((left, right) =>
+      compareTasks(left, right, sortField, sortDirection, sortNowSec, modelOf),
+    );
+    if (!selectedFirst || floatIds.size === 0) return sorted;
+    return [...sorted.filter((task) => floatIds.has(task.id)), ...sorted.filter((task) => !floatIds.has(task.id))];
+  }, [filtered, sortDirection, sortField, sortNowSec, profileMap, defaultLLMProfile, selectedFirst, floatIds]);
 
   const sortTasksBy = React.useCallback(
     (field: TaskSortField) => {
       setSortPreference((current) => {
-        if (current.field !== field) return { field, direction: "desc" };
+        if (current.field !== field) return { field, direction: TEXT_SORT_FIELDS.has(field) ? "asc" : "desc" };
         return { field, direction: current.direction === "asc" ? "desc" : "asc" };
       });
     },
@@ -396,13 +591,219 @@ export default function TasksPage() {
     setPage(1);
   }, [query, statusFilter, categoryFilter, sortField, sortDirection]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filters, ordering and mode intentionally restart the loaded window.
+  React.useEffect(() => {
+    setVisibleCount(pageSize);
+  }, [query, statusFilter, categoryFilter, sortField, sortDirection, pageSize, infiniteScroll]);
+
   const paginated = React.useMemo(
-    () => ordered.slice((page - 1) * pageSize, page * pageSize),
-    [ordered, page, pageSize],
+    () => (infiniteScroll ? ordered.slice(0, visibleCount) : ordered.slice((page - 1) * pageSize, page * pageSize)),
+    [infiniteScroll, ordered, page, pageSize, visibleCount],
   );
+
+  const loadMoreRef = React.useRef<HTMLDivElement>(null);
+  const hasMore = infiniteScroll && visibleCount < ordered.length;
+  // Re-created after every batch: a new observer reports the sentinel's current state, so
+  // a tall screen keeps loading until the viewport is filled.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visibleCount re-arms the observer after each batch.
+  React.useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!hasMore || !el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setVisibleCount((count) => count + pageSize);
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, pageSize, visibleCount]);
 
   // 多选删除:选择跨翻页/筛选保留,只在任务真的消失(被删或后端不再返回)时收敛。
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
+
+  React.useEffect(() => {
+    if (!dragActive) setFloatIds(selectedIds);
+  }, [dragActive, selectedIds]);
+
+  // Clicking anywhere outside the task list card (menus, dialogs and toasts excepted) or
+  // pressing Esc clears the selection.
+  const listCardRef = React.useRef<HTMLDivElement>(null);
+
+  // User-resized column widths (px by column key), kept in this browser.
+  const [columnWidths, setColumnWidths] = React.useState<ColumnWidths>({});
+  const [columnWidthsLoaded, setColumnWidthsLoaded] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      const raw = getLocalStorageValue(TASK_COLUMN_WIDTHS_KEY);
+      if (raw) setColumnWidths(JSON.parse(raw) as ColumnWidths);
+    } catch {
+      // Ignore a malformed value and keep the default widths.
+    }
+    setColumnWidthsLoaded(true);
+  }, []);
+  React.useEffect(() => {
+    if (columnWidthsLoaded) setLocalStorageValue(TASK_COLUMN_WIDTHS_KEY, JSON.stringify(columnWidths));
+  }, [columnWidths, columnWidthsLoaded]);
+  const columnWidthContext = React.useMemo(
+    () => ({
+      widths: columnWidths,
+      setWidth: (key: string, width: number) => setColumnWidths((current) => ({ ...current, [key]: width })),
+      resetWidth: (key: string) =>
+        setColumnWidths((current) => {
+          const next = { ...current };
+          delete next[key];
+          return next;
+        }),
+    }),
+    [columnWidths],
+  );
+
+  // User-reordered columns, kept in this browser.
+  const [columnOrder, setColumnOrder] = React.useState<string[]>(() => [...DEFAULT_COLUMN_ORDER]);
+  const [columnOrderLoaded, setColumnOrderLoaded] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      const raw = getLocalStorageValue(TASK_COLUMN_ORDER_KEY);
+      if (raw) setColumnOrder(normalizeColumnOrder(JSON.parse(raw)));
+    } catch {
+      // Ignore a malformed value and keep the default order.
+    }
+    setColumnOrderLoaded(true);
+  }, []);
+  React.useEffect(() => {
+    if (columnOrderLoaded) setLocalStorageValue(TASK_COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
+  }, [columnOrder, columnOrderLoaded]);
+  const isDefaultOrder = columnOrder.join(",") === DEFAULT_COLUMN_ORDER.join(",");
+
+  // Drag-to-reorder a column by its header. Mouse events with a ~6px threshold (native HTML5
+  // drag is hard to drive and clashes with the resize handle); commit only on mouseup.
+  const [dragColKey, setDragColKey] = React.useState<string | null>(null);
+  const [dropMarker, setDropMarker] = React.useState<DropMarker | null>(null);
+  const markerRef = React.useRef<DropMarker | null>(null);
+  const computeMarker = React.useCallback((clientX: number): DropMarker | null => {
+    const ths = Array.from(document.querySelectorAll<HTMLElement>("th[data-col-key]"))
+      .map((th) => ({ key: th.dataset.colKey ?? "", rect: th.getBoundingClientRect() }))
+      .filter((it) => it.rect.width > 0 && it.key && it.key !== "select");
+    if (ths.length === 0) return null;
+    for (const it of ths) {
+      if (clientX < it.rect.left + it.rect.width / 2) return { key: it.key, side: "left" };
+    }
+    return { key: ths[ths.length - 1].key, side: "right" };
+  }, []);
+  const startColumnDrag = React.useCallback(
+    (colKey: string, event: React.MouseEvent) => {
+      if (event.button !== 0 || colKey === "select") return;
+      const startX = event.clientX;
+      let dragging = false;
+      const move = (e: MouseEvent) => {
+        if (!dragging && Math.abs(e.clientX - startX) < 6) return;
+        if (!dragging) {
+          dragging = true;
+          setDragColKey(colKey);
+          document.body.style.userSelect = "none";
+          document.body.style.cursor = "grabbing";
+        }
+        const m = computeMarker(e.clientX);
+        markerRef.current = m;
+        setDropMarker(m);
+      };
+      const end = () => {
+        window.removeEventListener("mousemove", move);
+        window.removeEventListener("mouseup", end);
+        document.body.style.userSelect = "";
+        document.body.style.cursor = "";
+        if (dragging) {
+          // Swallow the click that mouseup would otherwise fire on the header, so the drop
+          // does not also trigger a sort.
+          const swallow = (ce: MouseEvent) => {
+            ce.stopPropagation();
+            ce.preventDefault();
+            window.removeEventListener("click", swallow, true);
+          };
+          window.addEventListener("click", swallow, true);
+          const m = markerRef.current;
+          if (m && m.key !== colKey) {
+            setColumnOrder((prev) => {
+              const arr = prev.filter((k) => k !== colKey);
+              const base = arr.indexOf(m.key);
+              if (base < 0) return prev;
+              let idx = m.side === "left" ? base : base + 1;
+              if (idx < 1) idx = 1; // keep "select" pinned first
+              arr.splice(idx, 0, colKey);
+              return arr;
+            });
+          }
+        }
+        markerRef.current = null;
+        setDragColKey(null);
+        setDropMarker(null);
+      };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", end);
+    },
+    [computeMarker],
+  );
+  const columnDragContext = React.useMemo(
+    () => ({ startDrag: startColumnDrag, dragColKey, marker: dropMarker }),
+    [startColumnDrag, dragColKey, dropMarker],
+  );
+
+  // The table keeps fixed column widths and scrolls sideways when the card is narrower;
+  // track whether it can scroll left/right to show the header scroll buttons.
+  const tableAreaRef = React.useRef<HTMLDivElement>(null);
+  const [tableScroll, setTableScroll] = React.useState({ left: false, right: false });
+  const tableContainer = () =>
+    tableAreaRef.current?.querySelector<HTMLElement>("[data-slot='table-container']") ?? null;
+  const hasTable = tasks.length > 0 && filtered.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-attach when the table mounts or unmounts.
+  React.useEffect(() => {
+    const el = tableAreaRef.current?.querySelector<HTMLElement>("[data-slot='table-container']");
+    if (!el) return;
+    const update = () => {
+      const left = el.scrollLeft > 2;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setTableScroll((current) => (current.left === left && current.right === right ? current : { left, right }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    const table = el.querySelector("table");
+    if (table) observer.observe(table);
+    return () => {
+      el.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [hasTable]);
+  const scrollTable = (direction: 1 | -1) => {
+    const el = tableContainer();
+    el?.scrollBy({ left: direction * Math.max(200, el.clientWidth * 0.6), behavior: "smooth" });
+  };
+  const hasSelection = selectedIds.size > 0;
+  React.useEffect(() => {
+    if (!hasSelection) return;
+    const keep =
+      "[role='menu'], [role='dialog'], [role='alertdialog'], [role='listbox'], [data-sonner-toaster], [data-radix-popper-content-wrapper]";
+    const onPointer = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || listCardRef.current?.contains(target) || target.closest(keep)) return;
+      setSelectedIds(new Set());
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']"))
+        return;
+      setSelectedIds(new Set());
+    };
+    // Capture phase: runs before an open dialog/menu handles the same Esc and closes, so
+    // Esc that closes a dialog does not also clear the selection.
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [hasSelection]);
 
   React.useEffect(() => {
     setSelectedIds((prev) => {
@@ -448,6 +849,100 @@ export default function TasksPage() {
     [pageIds],
   );
 
+  // Drag-to-select: press on a row and drag up/down; every row between the press row and
+  // the pointer takes the press row's new state (select, or unselect when it started
+  // selected). Near the top/bottom edge of the scroll area the list scrolls on its own.
+  // Latest values go through refs so the row callback stays stable for React.memo.
+  const pageIdsRef = React.useRef(pageIds);
+  const selectedIdsRef = React.useRef(selectedIds);
+  React.useEffect(() => {
+    pageIdsRef.current = pageIds;
+    selectedIdsRef.current = selectedIds;
+  }, [pageIds, selectedIds]);
+
+  const startRowDrag = React.useCallback((id: string, event: React.MouseEvent<HTMLTableRowElement>) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable='true'], [role='menuitem']")) return;
+    const onCheckbox = Boolean(target.closest("[role='checkbox']"));
+    const onLink = Boolean(target.closest("a"));
+    // Other buttons (pause, pin, delete…) keep their own click; dragging from them is ignored.
+    if (!onCheckbox && target.closest("button")) return;
+    const anchor = pageIdsRef.current.indexOf(id);
+    if (anchor < 0) return;
+    // Stops the browser's native link drag and text selection while sweeping rows.
+    if (onLink) event.preventDefault();
+
+    const base = new Set(selectedIdsRef.current);
+    const mode = !base.has(id);
+    const row = event.currentTarget;
+    const scroller = findScrollParent(row);
+    let last = anchor;
+    let moved = false;
+    let pointerY = event.clientY;
+    let pointerX = event.clientX;
+    let frame = 0;
+
+    const applyRange = (index: number) => {
+      if (index === last) return;
+      last = index;
+      if (index !== anchor) moved = true;
+      const ids = pageIdsRef.current;
+      const [lo, hi] = anchor < index ? [anchor, index] : [index, anchor];
+      const next = new Set(base);
+      for (let i = lo; i <= hi; i++) {
+        if (mode) next.add(ids[i]);
+        else next.delete(ids[i]);
+      }
+      setSelectedIds(next);
+    };
+    const rowUnderPointer = () => {
+      const el = document.elementFromPoint(pointerX, pointerY)?.closest<HTMLElement>("tr[data-task-index]");
+      if (el) applyRange(Number(el.dataset.taskIndex));
+    };
+    const edgeScroll = () => {
+      frame = 0;
+      const top = scroller ? scroller.getBoundingClientRect().top : 0;
+      const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      const edge = 48;
+      let dy = 0;
+      if (pointerY < top + edge) dy = -Math.ceil((top + edge - pointerY) / 3);
+      else if (pointerY > bottom - edge) dy = Math.ceil((pointerY - (bottom - edge)) / 3);
+      if (dy === 0) return;
+      if (scroller) scroller.scrollTop += dy;
+      else window.scrollBy(0, dy);
+      rowUnderPointer();
+      frame = requestAnimationFrame(edgeScroll);
+    };
+    const onMove = (e: MouseEvent) => {
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      rowUnderPointer();
+      if (moved && !frame) frame = requestAnimationFrame(edgeScroll);
+    };
+    const prevUserSelect = document.body.style.userSelect;
+    const onUp = () => {
+      setDragActive(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      if (frame) cancelAnimationFrame(frame);
+      document.body.style.userSelect = prevUserSelect;
+      // A plain click on the row body toggles it; checkbox and link clicks keep their own behaviour.
+      if (!moved && !onCheckbox && !onLink) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      }
+    };
+    document.body.style.userSelect = "none";
+    setDragActive(true);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, []);
+
   // lastRef holds the previous poll's serialized payload: the list is re-fetched every
   // POLL_MS but usually comes back unchanged, and setTasks on an identical payload would
   // re-render the whole page for nothing. Bail out when it matches.
@@ -468,6 +963,47 @@ export default function TasksPage() {
       });
   }, []);
 
+  // Manual queue priority (settable next to the ID) and queue reorder (▲▼ when the
+  // "Queued" filter is active). Both write the task's priority; IDs are never touched.
+  const queuedOrder = React.useMemo(
+    () =>
+      tasks
+        .filter((task) => task.status === "queued")
+        .sort((a, b) => (a.queue_position ?? 0) - (b.queue_position ?? 0))
+        .map((task) => task.id),
+    [tasks],
+  );
+  // Largest priority in view — the green→red importance scale is relative to it.
+  const maxPriority = React.useMemo(() => tasks.reduce((m, task) => Math.max(m, task.priority ?? 0), 0), [tasks]);
+  const setTaskPriority = React.useCallback(
+    async (id: string, priority: number) => {
+      try {
+        await api.setTaskPriority(id, priority);
+        load();
+      } catch (error) {
+        toast.error(t("priority.setFailed", { msg: (error as Error).message }));
+      }
+    },
+    [load, t],
+  );
+  const moveQueued = React.useCallback(
+    async (id: string, dir: "up" | "down") => {
+      const order = [...queuedOrder];
+      const i = order.indexOf(id);
+      if (i < 0) return;
+      const j = dir === "up" ? i - 1 : i + 1;
+      if (j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      try {
+        await api.reorderQueue(order);
+        load();
+      } catch (error) {
+        toast.error(t("priority.setFailed", { msg: (error as Error).message }));
+      }
+    },
+    [queuedOrder, load, t],
+  );
+
   const loadCategories = React.useCallback(() => {
     api
       .taskCategories()
@@ -480,12 +1016,24 @@ export default function TasksPage() {
       });
   }, []);
 
+  const loadLLMProfiles = React.useCallback(() => {
+    api
+      .llmProfiles()
+      .then((next) => {
+        setLlmProfiles(next);
+      })
+      .catch(() => {
+        // Model badges gracefully fall back to profile id when profiles fail to load.
+      });
+  }, []);
+
   React.useEffect(() => {
     load();
     loadCategories();
+    loadLLMProfiles();
     const i = setInterval(load, POLL_MS);
     return () => clearInterval(i);
-  }, [load, loadCategories]);
+  }, [load, loadCategories, loadLLMProfiles]);
 
   const refreshCategoriesAndTasks = React.useCallback(() => {
     lastRef.current = "";
@@ -566,6 +1114,12 @@ export default function TasksPage() {
     [load, t],
   );
 
+  // After a rerun the new or revived task must show up at once, not on the next poll.
+  const refreshAfterRerun = React.useCallback(() => {
+    lastRef.current = "";
+    load();
+  }, [load]);
+
   const renameTask = React.useCallback(
     async (task: Task, name: string) => {
       try {
@@ -611,6 +1165,39 @@ export default function TasksPage() {
       }
     },
     [load, t],
+  );
+
+  const switchTaskModel = React.useCallback(
+    async (task: Task, profile: LLMProfile) => {
+      const profileId = Number(profile.id);
+      try {
+        await api.updateTaskLLMProfiles(task.id, [profileId], profileId);
+        toast.success(t("contextMenu.modelUpdated", { id: task.id, model: profile.model || profile.name }));
+        lastRef.current = "";
+        load();
+      } catch (error) {
+        toast.error(t("contextMenu.modelFailed", { msg: (error as Error).message }));
+      }
+    },
+    [load, t],
+  );
+
+  const moveSingleTaskCategory = React.useCallback(
+    async (task: Task, category: TaskCategory | null) => {
+      try {
+        await api.updateTaskCategory(task.id, category?.id);
+        applyTaskCategoryMove(task.id, category);
+        toast.success(
+          t("contextMenu.categoryUpdated", {
+            id: task.id,
+            target: category?.name ?? t("filter.uncategorized"),
+          }),
+        );
+      } catch (error) {
+        toast.error(t("contextMenu.categoryFailed", { msg: (error as Error).message }));
+      }
+    },
+    [applyTaskCategoryMove, t],
   );
 
   // deleteTasks 逐个删除所选任务:后端没有批量接口,且单次删除会连带清理资产/流量/文件,
@@ -790,6 +1377,85 @@ export default function TasksPage() {
     [movingCategory, refreshCategoriesAndTasks, selectedIds, t],
   );
 
+  // Right-click on a row that is part of a multi-selection applies the menu to every
+  // selected task. These run per task (the backend has no batch pin/model endpoint) and
+  // report one toast for the whole set.
+  const [bulkArchiveOpen, setBulkArchiveOpen] = React.useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+  const [bulkRerunMode, setBulkRerunMode] = React.useState<TaskRerunMode | null>(null);
+
+  const runForSelected = React.useCallback(
+    async (call: (task: Task) => Promise<unknown>, success: (count: number) => string) => {
+      const failed: string[] = [];
+      let ok = 0;
+      for (const task of selectedTasks) {
+        try {
+          await call(task);
+          ok++;
+        } catch (error) {
+          failed.push(`#${task.id} (${(error as Error).message})`);
+        }
+      }
+      if (ok > 0) toast.success(success(ok));
+      if (failed.length > 0) {
+        toast.error(t("contextMenu.bulkFailed", { count: failed.length, items: failed.slice(0, 3).join(", ") }));
+      }
+      lastRef.current = "";
+      load();
+    },
+    [load, selectedTasks, t],
+  );
+
+  const bulkMenu = React.useMemo<BulkMenuState>(() => {
+    const allPinned = selectedTasks.length > 0 && selectedTasks.every(taskIsPinned);
+    return {
+      count: selectedTasks.length,
+      pausableIDs: pausableTaskIDs,
+      resumableIDs: resumableTaskIDs,
+      archivableCount: archivableTaskIDs.length,
+      allPinned,
+      categories,
+      llmProfiles: pickerProfiles,
+      busy: batchControlling !== null || movingCategory,
+      onControl: (action, ids) => void controlSelectedTasks(action, ids),
+      onTogglePinned: () =>
+        void runForSelected(
+          (task) => api.pinTask(task.id, !allPinned),
+          (count) => t("contextMenu.bulkPinDone", { count }),
+        ),
+      onSwitchModel: (profile) =>
+        void runForSelected(
+          (task) => api.updateTaskLLMProfiles(task.id, [Number(profile.id)], Number(profile.id)),
+          (count) => t("contextMenu.bulkModelUpdated", { count, model: profile.model || profile.name }),
+        ),
+      onMoveCategory: (categoryID) => void moveSelectedTasksCategory(categoryID),
+      onCopyIds: () => {
+        const ids = selectedTasks.map((task) => task.id);
+        if (typeof navigator !== "undefined" && navigator.clipboard) {
+          void navigator.clipboard
+            .writeText(ids.join(", "))
+            .then(() => toast.success(t("contextMenu.bulkCopiedIds", { count: ids.length })));
+        }
+      },
+      onArchive: () => setBulkArchiveOpen(true),
+      onDelete: () => setBulkDeleteOpen(true),
+      onRerun: (mode) => setBulkRerunMode(mode),
+    };
+  }, [
+    archivableTaskIDs.length,
+    batchControlling,
+    categories,
+    controlSelectedTasks,
+    pickerProfiles,
+    moveSelectedTasksCategory,
+    movingCategory,
+    pausableTaskIDs,
+    resumableTaskIDs,
+    runForSelected,
+    selectedTasks,
+    t,
+  ]);
+
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
       <TabsList className="mx-4 lg:mx-6">
@@ -797,10 +1463,10 @@ export default function TasksPage() {
         <TabsTrigger value="archived">{t("tab.archived")}</TabsTrigger>
       </TabsList>
       <TabsContent value="current">
-        <Card>
-          <CardContent className="flex flex-col gap-4 px-0 pt-6">
-            <div className="flex flex-wrap items-center gap-2 px-4 lg:px-6">
-              <div className="relative w-full sm:max-w-xs">
+        <Card ref={listCardRef}>
+          <CardContent className="flex flex-col gap-3 px-0 pt-4 sm:gap-4 sm:pt-6">
+            <div className="flex flex-wrap items-center gap-2 px-3 lg:px-6">
+              <div className="relative min-w-0 flex-1 basis-40 sm:max-w-xs">
                 <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
                 <Input
                   placeholder={t("filter.searchPlaceholder")}
@@ -853,6 +1519,39 @@ export default function TasksPage() {
               <span className="text-muted-foreground text-xs tabular-nums">
                 {t("count", { shown: filtered.length, total: tasks.length })}
               </span>
+              <Label className="text-muted-foreground flex items-center gap-1.5 text-xs font-normal">
+                <Switch
+                  size="sm"
+                  checked={selectedFirst}
+                  onCheckedChange={(checked) => setSelectedFirst(checked === true)}
+                />
+                {t("selectedFirst")}
+              </Label>
+              <Button
+                size="sm"
+                variant={sortField === "priority" ? "secondary" : "ghost"}
+                className="h-7 text-xs"
+                onClick={() => sortTasksBy("priority")}
+                title={t("sortByPriorityTitle")}
+              >
+                <ArrowDownIcon className="size-3.5" />
+                {t("sortByPriority")}
+              </Button>
+              {Object.keys(columnWidths).length > 0 && (
+                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setColumnWidths({})}>
+                  {t("resetColumnWidths")}
+                </Button>
+              )}
+              {!isDefaultOrder && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  onClick={() => setColumnOrder([...DEFAULT_COLUMN_ORDER])}
+                >
+                  {t("resetColumnOrder")}
+                </Button>
+              )}
               {selectedIds.size > 0 && (
                 <>
                   <span className="text-xs tabular-nums">{t("selected", { count: selectedIds.size })}</span>
@@ -893,6 +1592,8 @@ export default function TasksPage() {
                     <ArchiveConfirmDialog
                       count={archivableTaskIDs.length}
                       onConfirm={archiveSelectedTasks}
+                      open={bulkArchiveOpen}
+                      onOpenChange={setBulkArchiveOpen}
                       trigger={
                         <Button size="sm" variant="outline">
                           <ArchiveIcon data-icon="inline-start" />
@@ -907,7 +1608,32 @@ export default function TasksPage() {
                     moving={movingCategory}
                     onMove={moveSelectedTasksCategory}
                   />
-                  <BulkDeleteTasksDialog ids={[...selectedIds]} onDelete={deleteTasks} />
+                  {bulkRerunMode && (
+                    <BulkTaskModelRerunDialog
+                      tasks={selectedTasks}
+                      profiles={llmProfiles}
+                      mode={bulkRerunMode}
+                      open
+                      onOpenChange={(open) => {
+                        if (!open) setBulkRerunMode(null);
+                      }}
+                      onDone={(succeeded) => {
+                        // Finished ids leave the selection; failures stay selected for a retry.
+                        setSelectedIds((prev) => {
+                          const next = new Set(prev);
+                          for (const id of succeeded) next.delete(id);
+                          return next;
+                        });
+                        refreshAfterRerun();
+                      }}
+                    />
+                  )}
+                  <BulkDeleteTasksDialog
+                    ids={[...selectedIds]}
+                    onDelete={deleteTasks}
+                    open={bulkDeleteOpen}
+                    onOpenChange={setBulkDeleteOpen}
+                  />
                 </>
               )}
               <ConcurrencySettingsDialog />
@@ -939,94 +1665,283 @@ export default function TasksPage() {
                  반응형으로는 중간 폭에서 열이 겹친다. 폭이 좁아지면 우선순위 낮은 열
                  (설명·목표 진행도·Worker·생성/실행 시각·Token)부터 숨겨, 고정된 「동작」
                  열이 다른 열 위에 겹치지 않게 한다. */
-              <div className="@container">
-                <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
-                  <TableHeader className="[&_tr]:border-t">
-                    <TableRow>
-                      <TableHead className="w-10">
-                        <Checkbox
-                          checked={headerChecked}
-                          onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
-                          aria-label={t("table.selectAllAria")}
-                        />
-                      </TableHead>
-                      <SortableTaskHead
-                        field="id"
-                        label="ID"
-                        activeField={sortField}
-                        direction={sortDirection}
-                        className="font-mono"
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead>{t("table.name")}</TableHead>
-                      <TableHead className="hidden @5xl:table-cell">{t("table.description")}</TableHead>
-                      <TableHead>{t("table.target")}</TableHead>
-                      <SortableTaskHead
-                        field="status"
-                        label={t("table.status")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead className="hidden text-center @3xl:table-cell">{t("table.goalProgress")}</TableHead>
-                      <TableHead className="text-center" title={t("table.findingsTitle")}>
-                        {t("table.findings")}{" "}
-                        <span className="text-muted-foreground font-normal">{t("table.findingsSub")}</span>
-                      </TableHead>
-                      <TableHead className="hidden text-center @4xl:table-cell">{t("table.runningWorker")}</TableHead>
-                      <SortableTaskHead
-                        field="created"
-                        label={t("table.created")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        align="right"
-                        className="hidden @6xl:table-cell"
-                        onSort={sortTasksBy}
-                      />
-                      <SortableTaskHead
-                        field="duration"
-                        label={t("table.duration")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        align="right"
-                        className="hidden @6xl:table-cell"
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead className="hidden text-right @7xl:table-cell">Token</TableHead>
-                      <TableHead className="text-right">{t("table.actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paginated.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        // running 任务才吃 nowSec;其余行传 0 —— props 不变,memo 就能拦下每秒 tick
-                        // 带来的整表重渲染,只让在跑的那几行走时长。
-                        nowSec={task.status === "running" ? nowSec : 0}
-                        onDelete={deleteTask}
-                        onControl={controlTask}
-                        onRename={renameTask}
-                        onTogglePinned={toggleTaskPinned}
-                        onArchive={queueTaskArchive}
-                        selected={selectedIds.has(task.id)}
-                        onSelectedChange={toggleSelected}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <ColumnWidthContext.Provider value={columnWidthContext}>
+                <ColumnOrderContext.Provider value={columnOrder}>
+                  <ColumnDragContext.Provider value={columnDragContext}>
+                    <BulkMenuContext.Provider value={bulkMenu}>
+                      <div ref={tableAreaRef} className="@container relative min-w-0">
+                        {/* Left/right scroll buttons over the header row, shown only when the table is
+                      wider than the card and can scroll that way. */}
+                        {tableScroll.left && (
+                          <Button
+                            size="icon-sm"
+                            variant="outline"
+                            className="bg-background/90 absolute top-1.5 left-1 z-20 rounded-full shadow-sm"
+                            aria-label={t("scrollLeft")}
+                            onClick={() => scrollTable(-1)}
+                          >
+                            <ChevronLeftIcon />
+                          </Button>
+                        )}
+                        {tableScroll.right && (
+                          <Button
+                            size="icon-sm"
+                            variant="outline"
+                            className="bg-background/90 absolute top-1.5 right-1 z-20 rounded-full shadow-sm"
+                            aria-label={t("scrollRight")}
+                            onClick={() => scrollTable(1)}
+                          >
+                            <ChevronRightIcon />
+                          </Button>
+                        )}
+                        {/* Fixed column widths must leave room for the auto-width Name column: when
+                    they summed past the table width, Name collapsed to 0px and the headers
+                    drew over each other. Wide labels (Findings C/H/M/L, Token, Description)
+                    now appear only once the container is wide enough, and every header
+                    clips with an ellipsis instead of spilling into its neighbour. */}
+                        <Table className="w-full table-fixed **:data-[slot='table-cell']:px-1.5 @3xl:**:data-[slot='table-cell']:px-2.5 @6xl:**:data-[slot='table-cell']:px-3.5 **:data-[slot='table-head']:overflow-hidden **:data-[slot='table-head']:text-ellipsis **:data-[slot='table-head']:px-1.5 @3xl:**:data-[slot='table-head']:px-2.5 @6xl:**:data-[slot='table-head']:px-3.5">
+                          <TableHeader className="[&_tr]:border-t">
+                            <TableRow>
+                              {(() => {
+                                const headCells: Record<string, React.ReactNode> = {
+                                  select: (
+                                    <ResizableTableHead colKey="select" className="w-8 @3xl:w-9 @6xl:w-11">
+                                      <Checkbox
+                                        checked={headerChecked}
+                                        onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
+                                        aria-label={t("table.selectAllAria")}
+                                      />
+                                    </ResizableTableHead>
+                                  ),
+                                  id: (
+                                    <SortableTaskHead
+                                      field="id"
+                                      label="ID"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      className="w-12 font-mono @3xl:w-15"
+                                      onSort={sortTasksBy}
+                                    />
+                                  ),
+                                  priority: (
+                                    <SortableTaskHead
+                                      field="priority"
+                                      label={t("table.priority")}
+                                      title={t("table.priorityTitle")}
+                                      align="center"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      className="w-[58px] @3xl:w-[64px]"
+                                      onSort={sortTasksBy}
+                                    >
+                                      <span className="hidden @xl:inline">{t("table.priority")}</span>
+                                      <span className="@xl:hidden">{t("table.priorityShort")}</span>
+                                    </SortableTaskHead>
+                                  ),
+                                  name: (
+                                    <SortableTaskHead
+                                      field="name"
+                                      label={t("table.name")}
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="w-[220px] @3xl:w-[260px]"
+                                    />
+                                  ),
+                                  description: (
+                                    <ResizableTableHead
+                                      colKey="description"
+                                      className="hidden w-[200px] @min-[100rem]:table-cell"
+                                    >
+                                      {t("table.description")}
+                                    </ResizableTableHead>
+                                  ),
+                                  goal: (
+                                    <ResizableTableHead colKey="goal" className="hidden w-[180px] @2xl:table-cell">
+                                      {t("table.target")}
+                                    </ResizableTableHead>
+                                  ),
+                                  model: (
+                                    <SortableTaskHead
+                                      field="model"
+                                      label={t("table.model")}
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="w-[150px] @2xl:w-[170px]"
+                                    />
+                                  ),
+                                  status: (
+                                    <SortableTaskHead
+                                      field="status"
+                                      label={t("table.status")}
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      className="w-[78px] @3xl:w-[92px]"
+                                      onSort={sortTasksBy}
+                                    />
+                                  ),
+                                  goals: (
+                                    <SortableTaskHead
+                                      field="goals"
+                                      label={t("table.goalProgress")}
+                                      title={t("table.goalProgress")}
+                                      align="center"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="hidden w-[64px] @xl:table-cell @5xl:w-[76px] @min-[120rem]:w-[112px]"
+                                    >
+                                      <span className="hidden @min-[120rem]:inline">{t("table.goalProgress")}</span>
+                                      <span className="@min-[120rem]:hidden">{t("table.goalProgressShort")}</span>
+                                    </SortableTaskHead>
+                                  ),
+                                  findings: (
+                                    <SortableTaskHead
+                                      field="findings"
+                                      label={t("table.findings")}
+                                      title={t("table.findingsTitle")}
+                                      align="center"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="w-[88px] @5xl:w-[96px] @min-[120rem]:w-[190px]"
+                                    >
+                                      <span className="hidden @min-[120rem]:inline">
+                                        {t("table.findings")}{" "}
+                                        <span className="text-muted-foreground font-normal">
+                                          {t("table.findingsSub")}
+                                        </span>
+                                      </span>
+                                      <span className="@min-[120rem]:hidden">{t("table.findingsShort")}</span>
+                                    </SortableTaskHead>
+                                  ),
+                                  workers: (
+                                    <SortableTaskHead
+                                      field="workers"
+                                      label={t("table.runningWorker")}
+                                      title={t("table.runningWorker")}
+                                      align="center"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="hidden w-[48px] @3xl:table-cell @5xl:w-[56px] @min-[120rem]:w-[136px]"
+                                    >
+                                      <span className="hidden @min-[120rem]:inline">{t("table.runningWorker")}</span>
+                                      <span className="@min-[120rem]:hidden">{t("table.runningWorkerShort")}</span>
+                                    </SortableTaskHead>
+                                  ),
+                                  created: (
+                                    <SortableTaskHead
+                                      field="created"
+                                      label={t("table.created")}
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      align="right"
+                                      className="hidden w-[104px] @6xl:table-cell"
+                                      onSort={sortTasksBy}
+                                    />
+                                  ),
+                                  duration: (
+                                    <SortableTaskHead
+                                      field="duration"
+                                      label={t("table.duration")}
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      align="right"
+                                      className="hidden w-[96px] @6xl:table-cell"
+                                      onSort={sortTasksBy}
+                                    />
+                                  ),
+                                  tokens: (
+                                    <SortableTaskHead
+                                      field="tokens"
+                                      label="Token"
+                                      title={t("table.tokensTitle")}
+                                      align="right"
+                                      activeField={sortField}
+                                      direction={sortDirection}
+                                      onSort={sortTasksBy}
+                                      className="hidden w-[84px] @7xl:table-cell @min-[112rem]:w-[150px]"
+                                    />
+                                  ),
+                                  actions: (
+                                    <ResizableTableHead
+                                      colKey="actions"
+                                      className="w-[92px] text-right @3xl:w-[100px] @5xl:w-[200px]"
+                                    >
+                                      {t("table.actions")}
+                                    </ResizableTableHead>
+                                  ),
+                                };
+                                return columnOrder.map((k) => <React.Fragment key={k}>{headCells[k]}</React.Fragment>);
+                              })()}
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {paginated.map((task, index) => (
+                              <TaskRow
+                                key={task.id}
+                                task={task}
+                                rowIndex={index}
+                                onRowMouseDown={startRowDrag}
+                                multiSelected={selectedIds.size > 1 && selectedIds.has(task.id)}
+                                copySourceName={
+                                  task.copy_of_task_id ? taskNameById.get(task.copy_of_task_id) : undefined
+                                }
+                                // running 任务才吃 nowSec;其余行传 0 —— props 不变,memo 就能拦下每秒 tick
+                                // 带来的整表重渲染,只让在跑的那几行走时长。
+                                nowSec={task.status === "running" ? nowSec : 0}
+                                profileMap={profileMap}
+                                defaultLLMProfile={defaultLLMProfile}
+                                llmProfiles={pickerProfiles}
+                                categories={categories}
+                                onDelete={deleteTask}
+                                onControl={controlTask}
+                                onRename={renameTask}
+                                onTogglePinned={toggleTaskPinned}
+                                onArchive={queueTaskArchive}
+                                onSwitchModel={switchTaskModel}
+                                onMoveCategory={moveSingleTaskCategory}
+                                onRefresh={refreshAfterRerun}
+                                selected={selectedIds.has(task.id)}
+                                onSelectedChange={toggleSelected}
+                                priority={task.priority ?? 0}
+                                maxPriority={maxPriority}
+                                showQueueControls={statusFilter === "queued"}
+                                onSetPriority={setTaskPriority}
+                                onMoveQueued={moveQueued}
+                              />
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </BulkMenuContext.Provider>
+                  </ColumnDragContext.Provider>
+                </ColumnOrderContext.Provider>
+              </ColumnWidthContext.Provider>
             )}
+            {hasMore && <div ref={loadMoreRef} aria-hidden className="h-px" />}
             <TablePagination
               page={page}
               pageSize={pageSize}
               total={filtered.length}
+              infiniteShown={infiniteScroll ? paginated.length : undefined}
               onPageChange={setPage}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize);
                 setPage(1);
               }}
             />
+            {/* Always-visible count while tasks are selected, even after scrolling the list. */}
+            {selectedIds.size > 0 && (
+              <div className="bg-background fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border px-4 py-1.5 text-sm shadow-lg">
+                <span className="font-medium tabular-nums">{t("selected", { count: selectedIds.size })}</span>
+                <Button size="sm" variant="ghost" className="h-7" onClick={() => setSelectedIds(new Set())}>
+                  {t("clearSelection")}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </TabsContent>
@@ -1037,12 +1952,188 @@ export default function TasksPage() {
   );
 }
 
+// findScrollParent returns the nearest ancestor that scrolls vertically, or null when the
+// window itself scrolls. Drag-to-select uses it to auto-scroll near the list's edges.
+function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let node = el?.parentElement ?? null; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
+
 function taskSortIcon(active: boolean, direction: SortDirection) {
   if (!active) {
-    return <ArrowUpDownIcon className="size-3.5 opacity-40 transition-opacity group-hover/sort:opacity-100" />;
+    // Inactive columns show the icon only on hover so narrow headers keep their label.
+    return <ArrowUpDownIcon className="hidden size-3.5 shrink-0 opacity-60 group-hover/sort:inline-block" />;
   }
-  if (direction === "asc") return <ArrowUpIcon className="size-3.5" />;
-  return <ArrowDownIcon className="size-3.5" />;
+  if (direction === "asc") return <ArrowUpIcon className="size-3.5 shrink-0" />;
+  return <ArrowDownIcon className="size-3.5 shrink-0" />;
+}
+
+// Column widths the user dragged on the tasks table, by column key (px). Columns without
+// an entry keep their responsive default widths. Stored in this browser only.
+const TASK_COLUMN_WIDTHS_KEY = "artex_tasks_column_widths";
+const MIN_COLUMN_WIDTH = 36;
+
+type ColumnWidths = Record<string, number>;
+const ColumnWidthContext = React.createContext<{
+  widths: ColumnWidths;
+  setWidth: (key: string, width: number) => void;
+  resetWidth: (key: string) => void;
+} | null>(null);
+
+function useColumnWidthStyle(key: string): React.CSSProperties | undefined {
+  const width = React.useContext(ColumnWidthContext)?.widths[key];
+  return width ? { width } : undefined;
+}
+
+// User-reorderable column order. The header cells and the body cells are both emitted
+// by mapping over this one key list, so dragging a header moves its whole column. Widths
+// are keyed the same way, so a moved column keeps its width.
+const TASK_COLUMN_ORDER_KEY = "artex_tasks_column_order";
+const DEFAULT_COLUMN_ORDER = [
+  "select",
+  "id",
+  "priority",
+  "name",
+  "description",
+  "goal",
+  "model",
+  "status",
+  "goals",
+  "findings",
+  "workers",
+  "created",
+  "duration",
+  "tokens",
+  "actions",
+] as const;
+
+// Keep only known keys, drop dupes, force "select" first, and append any key missing from a
+// stale saved order — otherwise a column added later would silently never render.
+function normalizeColumnOrder(input: unknown): string[] {
+  const known = new Set<string>(DEFAULT_COLUMN_ORDER);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  if (Array.isArray(input)) {
+    for (const k of input) {
+      if (typeof k === "string" && known.has(k) && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    }
+  }
+  for (const k of DEFAULT_COLUMN_ORDER) if (!seen.has(k)) out.push(k);
+  return ["select", ...out.filter((k) => k !== "select")];
+}
+
+type DropMarker = { key: string; side: "left" | "right" };
+
+// Stable: holds only the order array, so TaskRow (memoized) re-renders on an actual reorder,
+// not on every mouse move during a drag.
+const ColumnOrderContext = React.createContext<string[]>(DEFAULT_COLUMN_ORDER as unknown as string[]);
+function useColumnOrder(): string[] {
+  return React.useContext(ColumnOrderContext);
+}
+
+// Volatile: changes on every drag move. Used only by the header cells.
+const ColumnDragContext = React.createContext<{
+  startDrag: (colKey: string, event: React.MouseEvent) => void;
+  dragColKey: string | null;
+  marker: DropMarker | null;
+} | null>(null);
+
+// ColumnResizeHandle is the drag strip on a header's right edge: drag to resize the
+// column, double-click to return it to its default width.
+function ColumnResizeHandle({ colKey }: { colKey: string }) {
+  const t = useTranslations("tasksPage");
+  const ctx = React.useContext(ColumnWidthContext);
+  if (!ctx) return null;
+  const start = (event: React.MouseEvent<HTMLSpanElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const th = event.currentTarget.closest("th");
+    if (!th) return;
+    const startX = event.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    const move = (e: MouseEvent) =>
+      ctx.setWidth(colKey, Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + e.clientX - startX)));
+    const end = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", end);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", end);
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: pointer-only resize strip; the table stays usable without it.
+    <span
+      aria-hidden
+      title={t("resizeColumn")}
+      onMouseDown={start}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        ctx.resetWidth(colKey);
+      }}
+      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize select-none after:absolute after:inset-y-2 after:right-0 after:w-px after:bg-border hover:after:w-0.5 hover:after:bg-primary"
+    />
+  );
+}
+
+// Shared drag wiring for a header cell: mousedown starts a reorder, and an insertion line is
+// drawn when this column is the current drop target. "select" is pinned, so it never drags.
+function useColumnDragProps(colKey: string) {
+  const ctx = React.useContext(ColumnDragContext);
+  const movable = colKey !== "select";
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (movable) ctx?.startDrag(colKey, e);
+  };
+  const line =
+    ctx?.dragColKey && ctx.marker?.key === colKey ? (
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-primary",
+          ctx.marker.side === "left" ? "-left-px" : "-right-px",
+        )}
+      />
+    ) : null;
+  return {
+    onMouseDown,
+    line,
+    className: cn(movable && "cursor-grab", ctx?.dragColKey === colKey && "opacity-40"),
+  };
+}
+
+function ResizableTableHead({
+  colKey,
+  className,
+  children,
+}: {
+  colKey: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  const drag = useColumnDragProps(colKey);
+  return (
+    <TableHead
+      data-col-key={colKey}
+      className={cn("relative", drag.className, className)}
+      style={useColumnWidthStyle(colKey)}
+      onMouseDown={drag.onMouseDown}
+    >
+      <ColumnResizeHandle colKey={colKey} />
+      {drag.line}
+      {children}
+    </TableHead>
+  );
 }
 
 function SortableTaskHead({
@@ -1052,17 +2143,25 @@ function SortableTaskHead({
   direction,
   align = "left",
   className,
+  title,
+  children,
   onSort,
+  colKey,
 }: {
+  colKey?: string;
   field: TaskSortField;
   label: string;
   activeField: TaskSortField;
   direction: SortDirection;
-  align?: "left" | "right";
+  align?: "left" | "right" | "center";
   className?: string;
+  title?: string;
+  children?: React.ReactNode;
   onSort: (field: TaskSortField) => void;
 }) {
   const t = useTranslations("tasksPage");
+  const key = colKey ?? field;
+  const drag = useColumnDragProps(key);
   const active = activeField === field;
   let ariaSort: React.AriaAttributes["aria-sort"] = "none";
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
@@ -1071,17 +2170,27 @@ function SortableTaskHead({
   if (active) actionLabel = t("sort.active", { label, direction });
 
   return (
-    <TableHead className={className} aria-sort={ariaSort}>
+    <TableHead
+      data-col-key={key}
+      className={cn("relative", drag.className, className)}
+      aria-sort={ariaSort}
+      title={title}
+      style={useColumnWidthStyle(key)}
+      onMouseDown={drag.onMouseDown}
+    >
+      <ColumnResizeHandle colKey={key} />
+      {drag.line}
       <button
         type="button"
         className={cn(
-          "group/sort inline-flex h-full w-full items-center gap-1 outline-none focus-visible:underline",
+          "group/sort inline-flex h-full w-full min-w-0 items-center gap-1 outline-none focus-visible:underline",
           align === "right" && "justify-end",
+          align === "center" && "justify-center",
         )}
         aria-label={actionLabel}
         onClick={() => onSort(field)}
       >
-        <span>{label}</span>
+        <span className="min-w-0 truncate">{children ?? label}</span>
         {taskSortIcon(active, direction)}
       </button>
     </TableHead>
@@ -1177,153 +2286,751 @@ function ConcurrencySettingsDialog() {
 // the POLL_MS list refresh only re-render the rows whose data actually moved — a table page
 // is 20 rows × (StatusBadge + Link + a Radix AlertDialog tree), far too heavy to rebuild
 // wholesale on every parent render.
+// PriorityControl sits next to the task ID: a settable manual queue priority (click to
+// edit; higher = admitted sooner), plus ▲▼ reorder buttons shown only on the Queued
+// filter. Its mousedown stops propagation so touching it never starts the row drag-select.
+// importanceStyle maps a priority onto a green→red scale (highest = green), relative to the
+// largest priority currently in view, for an at-a-glance "most important first" read.
+function importanceStyle(priority: number, maxPriority: number): React.CSSProperties | undefined {
+  if (priority <= 0 || maxPriority <= 0) return undefined;
+  const ratio = Math.max(0, Math.min(1, priority / maxPriority));
+  const hue = Math.round(ratio * 140); // 0 = red (least), 140 = green (most important)
+  return {
+    backgroundColor: `hsl(${hue} 72% 45% / 0.18)`,
+    color: `hsl(${hue} 70% 38%)`,
+    borderColor: `hsl(${hue} 65% 45% / 0.45)`,
+  };
+}
+
+function PriorityControl({
+  taskId,
+  priority,
+  maxPriority,
+  showMove,
+  onSet,
+  onMove,
+}: {
+  taskId: string;
+  priority: number;
+  maxPriority: number;
+  showMove: boolean;
+  onSet: (id: string, priority: number) => void;
+  onMove: (id: string, dir: "up" | "down") => void;
+}) {
+  const t = useTranslations("tasksPage");
+  const [editing, setEditing] = React.useState(false);
+  const [val, setVal] = React.useState(String(priority));
+  React.useEffect(() => {
+    if (!editing) setVal(String(priority));
+  }, [priority, editing]);
+  const color = importanceStyle(priority, maxPriority);
+  const commit = () => {
+    setEditing(false);
+    const n = Math.max(0, Math.trunc(Number(val))); // priority is a non-negative rank
+    if (val.trim() !== "" && Number.isFinite(n) && n !== priority) onSet(taskId, n);
+    else setVal(String(priority));
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: pointer guard so the priority control never starts a row drag.
+    <span className="flex items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()}>
+      {editing ? (
+        <Input
+          autoFocus
+          type="number"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+            if (e.key === "Escape") {
+              setEditing(false);
+              setVal(String(priority));
+            }
+          }}
+          className="h-5 w-12 px-1 text-[11px] tabular-nums"
+          aria-label={t("priority.edit")}
+        />
+      ) : (
+        <button
+          type="button"
+          title={t("priority.edit")}
+          onClick={() => setEditing(true)}
+          style={color}
+          className={cn(
+            "rounded border px-1 text-[10px] font-medium tabular-nums",
+            color ? "border" : "border-transparent text-muted-foreground hover:bg-muted",
+          )}
+        >
+          P{priority}
+        </button>
+      )}
+      {showMove && (
+        <span className="flex flex-col leading-none">
+          <button
+            type="button"
+            title={t("priority.moveUp")}
+            onClick={() => onMove(taskId, "up")}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ChevronUpIcon className="size-3" />
+          </button>
+          <button
+            type="button"
+            title={t("priority.moveDown")}
+            onClick={() => onMove(taskId, "down")}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDownIcon className="size-3" />
+          </button>
+        </span>
+      )}
+    </span>
+  );
+}
+
 const TaskRow = React.memo(function TaskRow({
   task,
   nowSec,
+  profileMap,
+  defaultLLMProfile,
+  llmProfiles,
+  categories,
   onDelete,
   onControl,
   onRename,
   onTogglePinned,
   onArchive,
+  onSwitchModel,
+  onMoveCategory,
+  onRefresh,
   selected,
   onSelectedChange,
+  rowIndex,
+  onRowMouseDown,
+  multiSelected,
+  copySourceName,
+  priority,
+  maxPriority,
+  showQueueControls,
+  onSetPriority,
+  onMoveQueued,
 }: {
   task: Task;
+  copySourceName?: string;
+  priority: number;
+  maxPriority: number;
+  showQueueControls: boolean;
+  onSetPriority: (id: string, priority: number) => void;
+  onMoveQueued: (id: string, dir: "up" | "down") => void;
+  rowIndex: number;
+  onRowMouseDown: (id: string, event: React.MouseEvent<HTMLTableRowElement>) => void;
+  multiSelected: boolean;
   nowSec: number;
+  profileMap: Map<number, LLMProfile>;
+  defaultLLMProfile?: LLMProfile;
+  llmProfiles: LLMProfile[];
+  categories: TaskCategory[];
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
   onRename: (task: Task, name: string) => Promise<void>;
   onTogglePinned: (task: Task) => Promise<void>;
   onArchive: (task: Task) => Promise<void>;
+  onSwitchModel: (task: Task, profile: LLMProfile) => Promise<void>;
+  onMoveCategory: (task: Task, category: TaskCategory | null) => Promise<void>;
+  onRefresh: () => void;
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
 }) {
   const t = useTranslations("tasksPage");
+  const tRerun = useTranslations("taskRerun");
+  const sourceLabel = useLLMSourceLabel();
+  const router = useRouter();
+  const columnOrder = useColumnOrder();
+  const [renaming, setRenaming] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [rerunMode, setRerunMode] = React.useState<TaskRerunMode | null>(null);
+
+  const detailHref = `/function/tasks/detail?id=${encodeURIComponent(task.id)}`;
+  const controlAction = taskControlAction(task.status);
+  const pinned = taskIsPinned(task);
+  const archiveReason = archiveBlockReason(t, task);
+  const resolvedModel = resolveTaskModel(task, profileMap, defaultLLMProfile);
+  const activeProfileId = resolvedModel.profile ? Number(resolvedModel.profile.id) : undefined;
+  const modelLabel = resolvedModel.profile
+    ? resolvedModel.profile.model || resolvedModel.profile.name
+    : t("row.modelDefault");
+  const modelTooltip = resolvedModel.profile
+    ? [
+        `${resolvedModel.profile.name} (${resolvedModel.profile.model})`,
+        sourceLabel(resolvedModel.profile),
+        resolvedModel.isDefault ? `[${t("row.modelDefault")}]` : "",
+        resolvedModel.chainLabel ? `Chain: ${resolvedModel.chainLabel}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : t("row.modelDefault");
+
+  const copyText = (value: string, message: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(value).then(() => toast.success(message));
+    }
+  };
+
   return (
-    <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
-      <TableCell>
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
-          aria-label={t("row.selectAria", { id: task.id })}
-        />
-      </TableCell>
-      <TableCell>
-        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
-      </TableCell>
-      <TableCell className="font-medium">
-        <div className="flex max-w-xs items-center gap-2">
-          <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
-          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label={t("row.pinnedBadge")} />}
-        </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground hidden max-w-40 @5xl:table-cell">
-        <Link
-          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
-          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={task.description}
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <TableRow
+          className="group border-border/60 data-[state=open]:bg-muted/70"
+          data-state={selected ? "selected" : undefined}
+          data-task-index={rowIndex}
+          onMouseDown={(event) => onRowMouseDown(task.id, event)}
         >
-          {task.description}
-        </Link>
-      </TableCell>
-      <TableCell className="text-muted-foreground max-w-40 truncate" title={task.goal}>
-        {task.goal}
-      </TableCell>
-      <TableCell>
-        <StatusBadge domain="task" value={task.status} dot />
-      </TableCell>
-      <TableCell className="text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell">
-        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
-          `${task.goals_met}/${task.goals_total}`
+          {(() => {
+            const bodyCells: Record<string, React.ReactNode> = {
+              select: (
+                <TableCell>
+                  <Checkbox
+                    checked={selected}
+                    onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
+                    aria-label={t("row.selectAria", { id: task.id })}
+                  />
+                </TableCell>
+              ),
+              id: (
+                <TableCell className="overflow-hidden">
+                  <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">{task.id}</code>
+                </TableCell>
+              ),
+              priority: (
+                <TableCell className="overflow-hidden text-center">
+                  <PriorityControl
+                    taskId={task.id}
+                    priority={priority}
+                    maxPriority={maxPriority}
+                    showMove={showQueueControls}
+                    onSet={onSetPriority}
+                    onMove={onMoveQueued}
+                  />
+                </TableCell>
+              ),
+              name: (
+                <TableCell className="min-w-0 overflow-hidden font-medium">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <TaskNameEditor task={task} onRename={onRename} editing={renaming} onEditingChange={setRenaming} />
+                    {task.copy_of_task_id && (
+                      <CopyOfBadge sourceId={task.copy_of_task_id} sourceName={copySourceName} />
+                    )}
+                    {task.active && <StarIcon className="size-3.5 shrink-0 fill-amber-400 text-amber-400" />}
+                    {pinned && <PinIcon className="text-primary size-3.5 shrink-0" aria-label={t("row.pinnedBadge")} />}
+                  </div>
+                </TableCell>
+              ),
+              description: (
+                <TableCell className="text-muted-foreground hidden overflow-hidden @min-[100rem]:table-cell">
+                  <Link
+                    href={detailHref}
+                    className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    title={task.description}
+                  >
+                    {task.description}
+                  </Link>
+                </TableCell>
+              ),
+              goal: (
+                <TableCell className="text-muted-foreground hidden truncate @2xl:table-cell" title={task.goal}>
+                  {task.goal}
+                </TableCell>
+              ),
+              model: (
+                <TableCell className="min-w-0 overflow-hidden" title={modelTooltip}>
+                  <div className="flex min-w-0 items-center gap-1">
+                    {/* Clicking the model opens the model actions; mousedown is stopped so it does not start a drag-select. */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="min-w-0 max-w-full rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={t("contextMenu.switchModel")}
+                          onMouseDown={(event) => event.stopPropagation()}
+                        >
+                          <Badge
+                            variant={resolvedModel.isDefault ? "outline" : "secondary"}
+                            className={cn(
+                              "h-5 max-w-full cursor-pointer truncate px-1.5 font-mono text-[11px] font-normal hover:border-ring",
+                              resolvedModel.isDefault && "text-muted-foreground",
+                            )}
+                          >
+                            <span className="truncate">{modelLabel}</span>
+                          </Badge>
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-60">
+                        <DropdownMenuSub>
+                          <DropdownMenuSubTrigger>
+                            <CpuIcon />
+                            <span>{t("contextMenu.switchModel")}</span>
+                          </DropdownMenuSubTrigger>
+                          <DropdownMenuSubContent className="max-h-80 w-80 overflow-y-auto">
+                            {llmProfiles.length === 0 ? (
+                              <DropdownMenuItem disabled>{t("contextMenu.noProfiles")}</DropdownMenuItem>
+                            ) : (
+                              llmProfiles.map((profile) => (
+                                <DropdownMenuItem
+                                  key={profile.id}
+                                  onSelect={() => void onSwitchModel(task, profile)}
+                                  className="justify-between gap-2"
+                                >
+                                  <ProfileOptionLabel profile={profile} />
+                                  {activeProfileId === Number(profile.id) && !resolvedModel.isDefault && (
+                                    <CheckIcon className="text-primary size-3.5 shrink-0" />
+                                  )}
+                                </DropdownMenuItem>
+                              ))
+                            )}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuSub>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem disabled={llmProfiles.length === 0} onSelect={() => setRerunMode("copy")}>
+                          <CopyPlusIcon />
+                          <span>{tRerun("copyAction")}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem disabled={llmProfiles.length === 0} onSelect={() => setRerunMode("continue")}>
+                          <StepForwardIcon />
+                          <span>{tRerun("continueAction")}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    {resolvedModel.extraCount > 0 && (
+                      <span className="text-muted-foreground shrink-0 text-[10px] tabular-nums">
+                        +{resolvedModel.extraCount}
+                      </span>
+                    )}
+                  </div>
+                </TableCell>
+              ),
+              status: (
+                <TableCell className="overflow-hidden">
+                  <span className="inline-flex items-center gap-1">
+                    <StatusBadge domain="task" value={task.status} dot />
+                    {task.queue_position ? (
+                      <span
+                        className="text-muted-foreground font-mono text-[10px] tabular-nums"
+                        title={t("row.queuePosition", { position: task.queue_position })}
+                      >
+                        #{task.queue_position}
+                      </span>
+                    ) : null}
+                  </span>
+                </TableCell>
+              ),
+              goals: (
+                <TableCell className="text-muted-foreground hidden text-center text-xs tabular-nums @xl:table-cell">
+                  {typeof task.goals_total === "number" && task.goals_total > 0 ? (
+                    `${task.goals_met}/${task.goals_total}`
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
+              ),
+              findings: (
+                <TableCell className="overflow-hidden text-center text-xs tabular-nums">
+                  {(() => {
+                    const f = task.findings;
+                    const total = f ? f.critical + f.high + f.medium + f.low : 0;
+                    if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
+                    // Each non-zero count links to this task's findings of that severity.
+                    const seg = (n: number, cls: string, severity: string) =>
+                      n > 0 ? (
+                        <Link
+                          href={`/function/findings?task=${encodeURIComponent(task.id)}&severity=${severity}`}
+                          className={cn(
+                            cls,
+                            "rounded-sm px-px hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          )}
+                          title={t(`row.openFindings.${severity}`)}
+                        >
+                          {n}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">{n}</span>
+                      );
+                    return (
+                      <span className="font-medium whitespace-nowrap" title={t("table.findingsTitle")}>
+                        {seg(f.critical, "text-rose-600 dark:text-rose-400", "critical")}
+                        <span className="text-muted-foreground">/</span>
+                        {seg(f.high, "text-red-600 dark:text-red-400", "high")}
+                        <span className="text-muted-foreground">/</span>
+                        {seg(f.medium, "text-amber-600 dark:text-amber-400", "medium")}
+                        <span className="text-muted-foreground">/</span>
+                        {seg(f.low, "text-slate-600 dark:text-slate-400", "low")}
+                      </span>
+                    );
+                  })()}
+                </TableCell>
+              ),
+              workers: (
+                <TableCell className="hidden text-center text-xs tabular-nums @3xl:table-cell">
+                  {task.in_flight && task.in_flight > 0 ? (
+                    <span className="text-foreground font-medium">{task.in_flight}</span>
+                  ) : (
+                    <span className="text-muted-foreground">0</span>
+                  )}
+                </TableCell>
+              ),
+              created: (
+                <TableCell className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
+                  {fmtDateTime(task.created_unix)}
+                </TableCell>
+              ),
+              duration: (
+                <TableCell className="hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
+                  {(() => {
+                    const secs = taskDuration(task, nowSec);
+                    if (secs <= 0) return <span className="text-muted-foreground">—</span>;
+                    return (
+                      <span className={task.status === "running" ? "text-foreground" : "text-muted-foreground"}>
+                        {fmtDuration(secs)}
+                      </span>
+                    );
+                  })()}
+                </TableCell>
+              ),
+              tokens: (
+                <TableCell
+                  className="hidden overflow-hidden text-right text-xs whitespace-nowrap tabular-nums @7xl:table-cell"
+                  title={
+                    task.tokens
+                      ? t("row.tokenTitle", {
+                          input: task.tokens.input_tokens,
+                          cache: task.tokens.cache_read_tokens,
+                          output: task.tokens.output_tokens,
+                        })
+                      : undefined
+                  }
+                >
+                  {task.tokens && (
+                    <span className="text-foreground @min-[112rem]:hidden">{fmtTokens(taskTokenTotal(task))}</span>
+                  )}
+                  {task.tokens ? (
+                    <span className="text-muted-foreground hidden @min-[112rem]:inline">
+                      {t("row.tokenIn")} <span className="text-foreground">{fmtTokens(task.tokens.input_tokens)}</span>
+                      {` · ${t("row.tokenCache")} `}
+                      <span className="text-foreground">{fmtTokens(task.tokens.cache_read_tokens)}</span>
+                      {` · ${t("row.tokenOut")} `}
+                      <span className="text-foreground">{fmtTokens(task.tokens.output_tokens)}</span>
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </TableCell>
+              ),
+              actions: (
+                <TableCell className="text-right">
+                  <div className="flex items-center justify-end gap-0.5">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      className="@5xl:size-8"
+                      asChild
+                      aria-label={t("row.viewDetail")}
+                      title={t("row.viewDetail")}
+                    >
+                      <Link href={detailHref}>
+                        <EyeIcon />
+                      </Link>
+                    </Button>
+                    <TaskControlButton task={task} onControl={onControl} compact />
+                    <span className="hidden @5xl:inline-flex">
+                      <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
+                    </span>
+                    <span className="hidden @5xl:inline-flex">
+                      <TaskArchiveAction
+                        task={task}
+                        onArchive={onArchive}
+                        open={archiveOpen}
+                        onOpenChange={setArchiveOpen}
+                      />
+                    </span>
+                    <DeleteTaskDialog
+                      task={task}
+                      onDelete={onDelete}
+                      open={deleteOpen}
+                      onOpenChange={setDeleteOpen}
+                      compact
+                    />
+                  </div>
+                </TableCell>
+              ),
+            };
+            return columnOrder.map((k) => <React.Fragment key={k}>{bodyCells[k]}</React.Fragment>);
+          })()}
+        </TableRow>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-56">
+        {multiSelected ? (
+          <BulkTaskMenuItems />
         ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
-        {(() => {
-          const f = task.findings;
-          const total = f ? f.critical + f.high + f.medium + f.low : 0;
-          if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
-          const seg = (n: number, cls: string) => <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>;
-          return (
-            <span className="font-medium whitespace-nowrap" title={t("table.findingsTitle")}>
-              {seg(f.critical, "text-rose-600 dark:text-rose-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.high, "text-red-600 dark:text-red-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.medium, "text-amber-600 dark:text-amber-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.low, "text-slate-600 dark:text-slate-400")}
-            </span>
-          );
-        })()}
-      </TableCell>
-      <TableCell className="hidden text-center text-xs tabular-nums @4xl:table-cell">
-        {task.in_flight && task.in_flight > 0 ? (
-          <span className="text-foreground font-medium">{task.in_flight}</span>
-        ) : (
-          <span className="text-muted-foreground">0</span>
-        )}
-      </TableCell>
-      <TableCell className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
-        {fmtDateTime(task.created_unix)}
-      </TableCell>
-      <TableCell className="hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
-        {(() => {
-          const secs = taskDuration(task, nowSec);
-          if (secs <= 0) return <span className="text-muted-foreground">—</span>;
-          return (
-            <span className={task.status === "running" ? "text-foreground" : "text-muted-foreground"}>
-              {fmtDuration(secs)}
-            </span>
-          );
-        })()}
-      </TableCell>
-      <TableCell
-        className="hidden text-right text-xs whitespace-nowrap tabular-nums @7xl:table-cell"
-        title={
-          task.tokens
-            ? t("row.tokenTitle", {
-                input: task.tokens.input_tokens,
-                cache: task.tokens.cache_read_tokens,
-                output: task.tokens.output_tokens,
-              })
-            : undefined
-        }
-      >
-        {task.tokens ? (
-          <span className="text-muted-foreground">
-            {t("row.tokenIn")} <span className="text-foreground">{fmtTokens(task.tokens.input_tokens)}</span>
-            {` · ${t("row.tokenCache")} `}
-            <span className="text-foreground">{fmtTokens(task.tokens.cache_read_tokens)}</span>
-            {` · ${t("row.tokenOut")} `}
-            <span className="text-foreground">{fmtTokens(task.tokens.output_tokens)}</span>
-          </span>
-        ) : (
-          "—"
-        )}
-      </TableCell>
-      <TableCell className="text-right">
-        <div className="flex items-center justify-end gap-0.5">
-          <Button size="icon" variant="ghost" asChild aria-label={t("row.viewDetail")} title={t("row.viewDetail")}>
-            <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>
+          <>
+            <ContextMenuLabel className="truncate font-mono">
+              #{task.id} · {task.name?.trim() || t("row.unnamed")}
+            </ContextMenuLabel>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => router.push(detailHref)}>
               <EyeIcon />
-            </Link>
-          </Button>
-          <TaskControlButton task={task} onControl={onControl} />
-          <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
-          <TaskArchiveAction task={task} onArchive={onArchive} />
-          <DeleteTaskDialog task={task} onDelete={onDelete} />
-        </div>
-      </TableCell>
-    </TableRow>
+              <span>{t("row.viewDetail")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => window.open(detailHref, "_blank", "noopener,noreferrer")}>
+              <ExternalLinkIcon />
+              <span>{t("contextMenu.openNewTab")}</span>
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              disabled={!controlAction}
+              onSelect={() => {
+                if (controlAction) void onControl(task.id, controlAction);
+              }}
+            >
+              {controlAction === "resume" ? <PlayIcon /> : <PauseIcon />}
+              <span>{controlAction === "resume" ? t("row.resumeTask") : t("row.pauseTask")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => setRenaming(true)}>
+              <PencilIcon />
+              <span>{t("row.renameTitle")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => void onTogglePinned(task)}>
+              {pinned ? <PinOffIcon /> : <PinIcon />}
+              <span>{pinned ? t("row.unpinTitle") : t("row.pinTitle")}</span>
+            </ContextMenuItem>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <CpuIcon />
+                <span>{t("contextMenu.switchModel")}</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="max-h-80 w-80 overflow-y-auto">
+                {llmProfiles.length === 0 ? (
+                  <ContextMenuItem disabled>{t("contextMenu.noProfiles")}</ContextMenuItem>
+                ) : (
+                  llmProfiles.map((profile) => {
+                    const isSelected = activeProfileId === Number(profile.id) && !resolvedModel.isDefault;
+                    return (
+                      <ContextMenuItem
+                        key={profile.id}
+                        onSelect={() => void onSwitchModel(task, profile)}
+                        className="justify-between gap-2"
+                      >
+                        <ProfileOptionLabel profile={profile} />
+                        {isSelected && <CheckIcon className="text-primary size-3.5 shrink-0" />}
+                      </ContextMenuItem>
+                    );
+                  })
+                )}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuItem disabled={llmProfiles.length === 0} onSelect={() => setRerunMode("copy")}>
+              <CopyPlusIcon />
+              <span>{tRerun("copyAction")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem disabled={llmProfiles.length === 0} onSelect={() => setRerunMode("continue")}>
+              <StepForwardIcon />
+              <span>{tRerun("continueAction")}</span>
+            </ContextMenuItem>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <FolderInputIcon />
+                <span>{t("contextMenu.changeCategory")}</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="max-h-64 w-52 overflow-y-auto">
+                <ContextMenuItem onSelect={() => void onMoveCategory(task, null)} className="justify-between gap-2">
+                  <span>{t("filter.uncategorized")}</span>
+                  {task.category_id == null && <CheckIcon className="text-primary size-3.5 shrink-0" />}
+                </ContextMenuItem>
+                {categories.map((category) => (
+                  <ContextMenuItem
+                    key={category.id}
+                    onSelect={() => void onMoveCategory(task, category)}
+                    className="justify-between gap-2"
+                  >
+                    <span className="truncate">{category.name}</span>
+                    {task.category_id === category.id && <CheckIcon className="text-primary size-3.5 shrink-0" />}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => copyText(task.id, t("contextMenu.copiedId", { id: task.id }))}>
+              <CopyIcon />
+              <span>{t("contextMenu.copyId")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              onSelect={() => copyText(task.name?.trim() || task.description || task.id, t("contextMenu.copiedName"))}
+            >
+              <CopyIcon />
+              <span>{t("contextMenu.copyName")}</span>
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem disabled={Boolean(archiveReason)} onSelect={() => setArchiveOpen(true)}>
+              <ArchiveIcon />
+              <span>{t("contextMenu.archive")}</span>
+            </ContextMenuItem>
+            <ContextMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
+              <Trash2Icon />
+              <span>{t("contextMenu.delete")}</span>
+            </ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+      {rerunMode && (
+        <TaskModelRerunDialog
+          task={task}
+          profiles={llmProfiles}
+          mode={rerunMode}
+          open
+          onOpenChange={(open) => {
+            if (!open) setRerunMode(null);
+          }}
+          paused={task.paused}
+          onDone={onRefresh}
+        />
+      )}
+    </ContextMenu>
   );
 });
 
-function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task, name: string) => Promise<void> }) {
+type BulkMenuState = {
+  count: number;
+  pausableIDs: string[];
+  resumableIDs: string[];
+  archivableCount: number;
+  allPinned: boolean;
+  categories: TaskCategory[];
+  llmProfiles: LLMProfile[];
+  busy: boolean;
+  onControl: (action: "pause" | "resume", ids: string[]) => void;
+  onTogglePinned: () => void;
+  onSwitchModel: (profile: LLMProfile) => void;
+  onMoveCategory: (categoryID?: number) => void;
+  onCopyIds: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+  onRerun: (mode: TaskRerunMode) => void;
+};
+
+// Read only by the open context menu, so a selection change re-renders that menu and not
+// every memoized TaskRow.
+const BulkMenuContext = React.createContext<BulkMenuState | null>(null);
+
+function BulkTaskMenuItems() {
   const t = useTranslations("tasksPage");
-  const [editing, setEditing] = React.useState(false);
+  const tRerun = useTranslations("taskRerun");
+  const bulk = React.useContext(BulkMenuContext);
+  if (!bulk) return null;
+  return (
+    <>
+      <ContextMenuLabel className="truncate">{t("selected", { count: bulk.count })}</ContextMenuLabel>
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        disabled={bulk.busy || bulk.pausableIDs.length === 0}
+        onSelect={() => bulk.onControl("pause", bulk.pausableIDs)}
+      >
+        <PauseIcon />
+        <span>{t("batchPause", { count: bulk.pausableIDs.length })}</span>
+      </ContextMenuItem>
+      <ContextMenuItem
+        disabled={bulk.busy || bulk.resumableIDs.length === 0}
+        onSelect={() => bulk.onControl("resume", bulk.resumableIDs)}
+      >
+        <PlayIcon />
+        <span>{t("batchResume", { count: bulk.resumableIDs.length })}</span>
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={bulk.onTogglePinned}>
+        {bulk.allPinned ? <PinOffIcon /> : <PinIcon />}
+        <span>
+          {bulk.allPinned
+            ? t("contextMenu.bulkUnpin", { count: bulk.count })
+            : t("contextMenu.bulkPin", { count: bulk.count })}
+        </span>
+      </ContextMenuItem>
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <CpuIcon />
+          <span>{t("contextMenu.switchModel")}</span>
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent className="max-h-80 w-80 overflow-y-auto">
+          {bulk.llmProfiles.length === 0 ? (
+            <ContextMenuItem disabled>{t("contextMenu.noProfiles")}</ContextMenuItem>
+          ) : (
+            bulk.llmProfiles.map((profile) => (
+              <ContextMenuItem key={profile.id} onSelect={() => bulk.onSwitchModel(profile)}>
+                <ProfileOptionLabel profile={profile} />
+              </ContextMenuItem>
+            ))
+          )}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuItem disabled={bulk.llmProfiles.length === 0} onSelect={() => bulk.onRerun("copy")}>
+        <CopyPlusIcon />
+        <span>{tRerun("copyAction")}</span>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={bulk.llmProfiles.length === 0} onSelect={() => bulk.onRerun("continue")}>
+        <StepForwardIcon />
+        <span>{tRerun("continueAction")}</span>
+      </ContextMenuItem>
+      <ContextMenuSub>
+        <ContextMenuSubTrigger disabled={bulk.busy}>
+          <FolderInputIcon />
+          <span>{t("contextMenu.changeCategory")}</span>
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent className="max-h-64 w-52 overflow-y-auto">
+          <ContextMenuItem onSelect={() => bulk.onMoveCategory(undefined)}>
+            <span>{t("filter.uncategorized")}</span>
+          </ContextMenuItem>
+          {bulk.categories.map((category) => (
+            <ContextMenuItem key={category.id} onSelect={() => bulk.onMoveCategory(category.id)}>
+              <span className="truncate">{category.name}</span>
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={bulk.onCopyIds}>
+        <CopyIcon />
+        <span>{t("contextMenu.bulkCopyIds", { count: bulk.count })}</span>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={bulk.archivableCount === 0} onSelect={bulk.onArchive}>
+        <ArchiveIcon />
+        <span>{t("batchArchive", { count: bulk.archivableCount })}</span>
+      </ContextMenuItem>
+      <ContextMenuItem variant="destructive" onSelect={bulk.onDelete}>
+        <Trash2Icon />
+        <span>{t("bulkDelete.trigger", { count: bulk.count })}</span>
+      </ContextMenuItem>
+    </>
+  );
+}
+
+function TaskNameEditor({
+  task,
+  onRename,
+  editing: controlledEditing,
+  onEditingChange,
+}: {
+  task: Task;
+  onRename: (task: Task, name: string) => Promise<void>;
+  editing?: boolean;
+  onEditingChange?: (next: boolean) => void;
+}) {
+  const t = useTranslations("tasksPage");
+  const [internalEditing, setInternalEditing] = React.useState(false);
+  const editing = controlledEditing ?? internalEditing;
+  const setEditing = React.useCallback(
+    (next: boolean) => {
+      if (onEditingChange) onEditingChange(next);
+      else setInternalEditing(next);
+    },
+    [onEditingChange],
+  );
   const [name, setName] = React.useState(task.name ?? "");
   const [saving, setSaving] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -1461,9 +3168,11 @@ function taskControlIcon(pending: boolean, action: "pause" | "resume" | null) {
 function TaskControlButton({
   task,
   onControl,
+  compact,
 }: {
   task: Task;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
+  compact?: boolean;
 }) {
   const t = useTranslations("tasksPage");
   const [pending, setPending] = React.useState(false);
@@ -1471,8 +3180,9 @@ function TaskControlButton({
   const label = action === "resume" ? t("row.resumeTask") : t("row.pauseTask");
   return (
     <Button
-      size="icon"
+      size={compact ? "icon-xs" : "icon"}
       variant="ghost"
+      className={compact ? "@5xl:size-8" : undefined}
       aria-label={label}
       title={action ? label : t("row.controlDisabled")}
       disabled={!action || pending}
@@ -1504,13 +3214,22 @@ function ArchiveConfirmDialog({
   count,
   trigger,
   onConfirm,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   count: number;
   trigger: React.ReactNode;
   onConfirm: () => Promise<void>;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
 }) {
   const t = useTranslations("tasksPage");
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInternalOpen(next);
+  };
   const [pending, setPending] = React.useState(false);
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
@@ -1546,7 +3265,17 @@ function ArchiveConfirmDialog({
   );
 }
 
-function TaskArchiveAction({ task, onArchive }: { task: Task; onArchive: (task: Task) => Promise<void> }) {
+function TaskArchiveAction({
+  task,
+  onArchive,
+  open,
+  onOpenChange,
+}: {
+  task: Task;
+  onArchive: (task: Task) => Promise<void>;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+}) {
   const t = useTranslations("tasksPage");
   const reason = archiveBlockReason(t, task);
   const trigger = (
@@ -1564,7 +3293,15 @@ function TaskArchiveAction({ task, onArchive }: { task: Task; onArchive: (task: 
       </Tooltip>
     );
   }
-  return <ArchiveConfirmDialog count={1} trigger={trigger} onConfirm={() => onArchive(task)} />;
+  return (
+    <ArchiveConfirmDialog
+      count={1}
+      trigger={trigger}
+      onConfirm={() => onArchive(task)}
+      open={open}
+      onOpenChange={onOpenChange}
+    />
+  );
 }
 
 const ARCHIVE_PROCESSING_STATES = new Set<TaskArchiveState>([
@@ -2170,12 +3907,23 @@ function DeleteOptionFields({
 function DeleteTaskDialog({
   task,
   onDelete,
+  open: controlledOpen,
+  onOpenChange,
+  compact,
 }: {
   task: Task;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+  compact?: boolean;
 }) {
   const t = useTranslations("tasksPage");
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInternalOpen(next);
+  };
   const [deleting, setDeleting] = React.useState(false);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
 
@@ -2198,7 +3946,12 @@ function DeleteTaskDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
-        <Button size="icon" variant="outline" aria-label={t("deleteDialog.aria")}>
+        <Button
+          size={compact ? "icon-xs" : "icon"}
+          variant="outline"
+          className={compact ? "@5xl:size-8" : undefined}
+          aria-label={t("deleteDialog.aria")}
+        >
           <Trash2Icon className="text-destructive" />
         </Button>
       </AlertDialogTrigger>
@@ -2321,12 +4074,21 @@ function MoveTasksCategoryDialog({
 function BulkDeleteTasksDialog({
   ids,
   onDelete,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   ids: string[];
   onDelete: (ids: string[], options: DeleteTaskOptions, onProgress: (done: number) => void) => Promise<void>;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
 }) {
   const t = useTranslations("tasksPage");
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInternalOpen(next);
+  };
   const [deleting, setDeleting] = React.useState(false);
   const [done, setDone] = React.useState(0);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
@@ -2334,11 +4096,13 @@ function BulkDeleteTasksDialog({
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
     setOpen(next);
-    if (next) {
-      setOptions(emptyDeleteOptions());
-      setDone(0);
-    }
   };
+  // Reset on every open, including opens driven from the row context menu.
+  React.useEffect(() => {
+    if (!open) return;
+    setOptions(emptyDeleteOptions());
+    setDone(0);
+  }, [open]);
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -3153,6 +4917,9 @@ function CreateTaskSheet({
   const [goal, setGoal] = React.useState("");
   const [selectedTemplateID, setSelectedTemplateID] = React.useState<number | null>(null);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
+  const freeMode = useFreeMode();
+  // ARTEX-Free: the new-task model chain offers only cost-free profiles.
+  const pickableProfileList = React.useMemo(() => pickableProfiles(profiles, freeMode), [profiles, freeMode]);
   const [companies, setCompanies] = React.useState<Company[]>([]);
   const [sourceTaskIDs, setSourceTaskIDs] = React.useState<string[]>([]);
   const [companyIDs, setCompanyIDs] = React.useState<number[]>([]);
@@ -3386,7 +5153,7 @@ function CreateTaskSheet({
             <Field>
               <FieldLabel htmlFor="llm-profiles">{t("create.llmLabel")}</FieldLabel>
               <TaskLLMProfileChain
-                profiles={profiles}
+                profiles={pickableProfileList}
                 value={llmProfileIDs}
                 onValueChange={setLLMProfileIDs}
                 inputId="llm-profiles"

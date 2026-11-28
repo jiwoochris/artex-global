@@ -1272,7 +1272,9 @@
     "range": "{from}–{to} / 共 {total} 条",
     "empty": "共 0 条",
     "prev": "上一页",
-    "next": "下一页"
+    "next": "下一页",
+    "scrollForMore": "向下滚动以加载更多",
+    "allLoaded": "已全部加载"
   },
   "findings": {
     "title": "发现",
@@ -2430,7 +2432,15 @@
       "runningWorker": "运行中 Worker",
       "created": "创建时间",
       "duration": "运行时长",
-      "actions": "操作"
+      "actions": "操作",
+      "model": "模型",
+      "findingsShort": "C/H/M/L",
+      "goalProgressShort": "目标",
+      "runningWorkerShort": "W",
+      "tokensTitle": "使用的令牌：输入 + 输出 + 缓存读取",
+      "priority": "优先级",
+      "priorityShort": "优先",
+      "priorityTitle": "手动队列优先级 — 越绿越重要"
     },
     "delete": {
       "detailAssets": "删除资产 {n} 条",
@@ -2475,7 +2485,15 @@
       "resumeTask": "继续任务",
       "pauseTask": "暂停任务",
       "controlDisabled": "该状态不可暂停或继续",
-      "archiveAria": "归档任务 #{id}"
+      "archiveAria": "归档任务 #{id}",
+      "modelDefault": "默认",
+      "openFindings": {
+        "critical": "打开此任务的严重漏洞",
+        "high": "打开此任务的高危漏洞",
+        "medium": "打开此任务的中危漏洞",
+        "low": "打开此任务的低危漏洞"
+      },
+      "queuePosition": "队列中第 {position} 位"
     },
     "archiveBlock": {
       "queued": "排队中的任务必须先暂停",
@@ -2738,7 +2756,44 @@
       "validateSourceLimit": "最多关联 {max} 个来源任务",
       "createdToast": "任务已创建",
       "createFailed": "创建失败：{msg}"
-    }
+    },
+    "contextMenu": {
+      "openNewTab": "在新标签页中打开",
+      "switchModel": "切换模型",
+      "changeCategory": "移动到类别",
+      "copyId": "复制任务 ID",
+      "copyName": "复制任务名称",
+      "copiedId": "已复制任务 ID #{id}",
+      "copiedName": "已复制任务名称",
+      "modelUpdated": "任务 #{id} 的模型已设置为 {model}",
+      "modelFailed": "更改模型失败: {msg}",
+      "categoryUpdated": "任务 #{id} 已移动到 {target}",
+      "categoryFailed": "移动类别失败: {msg}",
+      "archive": "归档任务",
+      "delete": "删除任务",
+      "noProfiles": "未配置 LLM 配置文件",
+      "bulkPin": "置顶 {count} 个任务",
+      "bulkUnpin": "取消置顶 {count} 个任务",
+      "bulkPinDone": "已更新 {count} 个任务的置顶状态",
+      "bulkModelUpdated": "已将 {count} 个任务设置为 {model}",
+      "bulkCopyIds": "复制 {count} 个任务 ID",
+      "bulkCopiedIds": "已复制 {count} 个任务 ID",
+      "bulkFailed": "{count} 个任务失败：{items}"
+    },
+    "selectedFirst": "选中项置顶",
+    "scrollLeft": "向左滚动表格",
+    "scrollRight": "向右滚动表格",
+    "resizeColumn": "拖动以调整列宽；双击可重置列宽",
+    "resetColumnWidths": "重置列宽",
+    "resetColumnOrder": "重置列顺序",
+    "priority": {
+      "edit": "设置优先级",
+      "moveUp": "在队列中上移",
+      "moveDown": "在队列中下移",
+      "setFailed": "优先级更新失败：{msg}"
+    },
+    "sortByPriority": "按重要性",
+    "sortByPriorityTitle": "按优先级排序（最重要在前）"
   },
   "chatSendMode": {
     "option": {
@@ -3230,6 +3285,12 @@
       "title": "显示语言",
       "desc": "界面文字以及智能体撰写的报告、摘要和对话回复所使用的语言。选择后立即生效，无需另行保存。界面语言只保存在当前浏览器中，更换浏览器或清除网站数据后需要重新选择。智能体输出语言保存在服务器上，从任何浏览器访问都会生效。",
       "label": "语言"
+    },
+    "taskListScroll": {
+      "title": "列表滚动",
+      "desc": "开启后，任务列表和发现列表会在你向下滚动时自动加载更多行；关闭后，它们将恢复为编号分页。<br></br>该偏好<b>只存在本浏览器</b>，不随账号同步。",
+      "on": "无限滚动",
+      "off": "编号分页"
     }
   },
   "llmPage": {
@@ -3240,7 +3301,8 @@
       "new": "新建",
       "tab": {
         "profiles": "模型配置",
-        "retry": "重试与退避"
+        "retry": "重试与退避",
+        "concurrency": "并发"
       },
       "empty": "还没有模型配置，点击右上角「新建」创建第一个。",
       "toast": {
@@ -3249,7 +3311,10 @@
         "cannotDeleteActive": "无法删除当前激活的配置",
         "deleted": "已删除：{name}",
         "deleteFailed": "删除失败：{msg}"
-      }
+      },
+      "searchPlaceholder": "搜索名称、模型、提供商或 URL",
+      "searchCount": "{shown}/{total}",
+      "searchEmpty": "没有与搜索条件匹配的配置文件。"
     },
     "card": {
       "proxy": "代理 {proxy}",
@@ -3488,6 +3553,16 @@
         "saved": "已保存，即时生效（正在跑的这一轮调用仍用旧参数）",
         "saveFailed": "保存失败：{msg}"
       }
+    },
+    "concurrency": {
+      "hint": "按提供商限制同时运行的请求数。限制按主机计，该主机上的所有配置共享（例如所有 api.z.ai 配置）。留空 = 不限。",
+      "empty": "暂无提供商。请先添加 LLM 配置。",
+      "profileCount": "{count} 个配置",
+      "unlimited": "∞",
+      "save": "保存",
+      "saved": "已保存并发限制",
+      "saveFailed": "保存失败：{msg}",
+      "unlimitedNote": "0 或留空 = 不限"
     }
   },
   "notifyPage": {
@@ -3854,5 +3929,108 @@
     "evidence": "证据",
     "rootCause": "根因分析",
     "remediation": "修复建议"
+  },
+  "taskRerun": {
+    "menuTrigger": "重新运行",
+    "copyAction": "使用其他模型重新运行",
+    "continueAction": "使用其他模型继续",
+    "copyTitle": "使用其他模型重新运行任务 #{id}",
+    "copyDesc": "创建一个新任务，保留相同的描述、目标、类别、来源任务、公司和拦截规则，并使用你选择的模型运行。模型名称会追加到任务名称末尾。原任务不会更改。",
+    "continueTitle": "使用其他模型继续任务 #{id}",
+    "continueDesc": "将此任务切换到你选择的模型，并从停止的位置继续：运行中的任务会从下一步开始使用该模型，已暂停的任务会恢复，已完成的任务会被唤醒，以便规划代理使用新模型重新检查其目标。",
+    "modelLabel": "模型",
+    "modelPlaceholder": "选择模型",
+    "currentModel": "当前",
+    "newName": "新任务名称",
+    "cancel": "取消",
+    "confirmCopy": "创建并开始",
+    "confirmContinue": "切换并继续",
+    "copied": "任务 #{id} 已使用 {model} 创建",
+    "open": "打开",
+    "copyFailed": "无法创建副本：{msg}",
+    "continued": "任务 #{id} 已切换到 {model} 并继续",
+    "switchedOnly": "任务 #{id} 已切换到 {model}，但没有可用于唤醒它的目标",
+    "continueFailed": "无法继续：{msg}",
+    "bulkCopyTitle": "使用其他模型重新运行 {count} 个任务",
+    "bulkContinueTitle": "使用其他模型继续 {count} 个任务",
+    "bulkCopyDesc": "为每个选中的任务创建一个新任务，使用相同的测试定义和你选择的模型。每个任务名称都会附加模型名称。达到并发限制时，新任务会在队列中等待。",
+    "bulkContinueDesc": "将选中的任务切换到你选择的模型。接下来会发生什么取决于每个任务的状态，状态会按组显示在下方。取消选择某个组即可将其排除。",
+    "group": {
+      "active": "{count} 个运行中或排队中",
+      "paused": "{count} 个已暂停",
+      "finished": "{count} 个已结束（完成、失败或超时）",
+      "created": "{count} 个尚未启动"
+    },
+    "groupEffect": {
+      "copy": "每个任务都会启动一个新副本；原任务不会更改。",
+      "active": "从下一步开始使用新模型。",
+      "paused": "切换模型并恢复任务。",
+      "finished": "切换模型并唤醒任务，让规划器重新检查其目标；这会再次消耗令牌。",
+      "created": "切换模型；任务将使用该模型启动。"
+    },
+    "bulkConfirmCopy": "创建 {count} 个任务",
+    "bulkConfirmContinue": "继续 {count} 个任务",
+    "bulkProgress": "{done}/{total}…",
+    "bulkCopied": "已使用 {model} 创建 {count} 个新任务",
+    "bulkContinued": "{count} 个任务继续使用 {model} 运行",
+    "bulkFailed": "{count} 个任务失败：{items}",
+    "startNow": "立即开始",
+    "startNowOn": "确认后将立即使用新模型运行。",
+    "startNowOffCopy": "副本将以暂停状态创建；稍后可从列表中启动。",
+    "startNowOffContinue": "仅切换模型；任务不会恢复或唤醒。",
+    "copyBadge": "任务 #{id} 的副本",
+    "copyBadgeTitle": "复制自任务 #{id}：{name}"
+  },
+  "llmSource": {
+    "api": "API",
+    "local": "本地",
+    "apiHint": "使用 API 密钥直接调用 Venice API：按量计费，按令牌计费。"
+  },
+  "openRouter": {
+    "title": "OpenRouter 提供商",
+    "hint": "按优先级顺序选择为此模型提供服务的提供商。列表实时来自 OpenRouter。不选择任何提供商 = 由 OpenRouter 自动选择。",
+    "reload": "重新加载提供商",
+    "loadFailed": "无法加载提供商：{error}",
+    "needModel": "输入类似 author/model 的 OpenRouter 模型 ID，以查看其提供商。",
+    "notListed": "已不再由 OpenRouter 列出",
+    "none": "OpenRouter 未为此模型列出任何提供商。",
+    "priceTitle": "每百万个 token 的输入 / 输出价格",
+    "mode": {
+      "prefer": "按顺序优先使用这些",
+      "only": "仅使用这些"
+    },
+    "allowFallbacks": "回退到其他提供商",
+    "sort": {
+      "none": "不排序",
+      "price": "价格最低优先",
+      "throughput": "吞吐量最高优先",
+      "latency": "延迟最低优先"
+    },
+    "auto": "自动（OpenRouter 路由）",
+    "cardLabel": "提供商：",
+    "summary": {
+      "only": "仅",
+      "noFallback": "不回退"
+    },
+    "loading": "正在加载提供商…",
+    "saved": "已为 {name} 更新提供商",
+    "saveFailed": "无法更新提供商：{msg}",
+    "cacheCheck": {
+      "button": "检查提示词缓存",
+      "title": "连续两次发送相同的长提示词，并测量第二次调用中有多少内容是从提示词缓存中读取的。会消耗几千个输入令牌。",
+      "hit": "缓存命中：重复调用中有 {pct}% 的内容来自缓存（{provider}）",
+      "miss": "未命中缓存：重复调用未由缓存提供（{provider}）",
+      "failed": "缓存检查失败：{error}",
+      "usageLabel": "缓存 {pct}%",
+      "usageTitle": "实际使用情况：在 {calls} 次调用中，{input} 个输入令牌中的 {cached} 个从提示词缓存中读取。",
+      "checkLabel": "缓存 {pct}%（检查）",
+      "noHitLabel": "未命中缓存（检查）",
+      "failedLabel": "缓存检查失败",
+      "checkTitle": "上次缓存检查（{when}，{provider}）：重复调用从缓存中读取了 {prompt} 个提示词令牌中的 {cached} 个。"
+    }
+  },
+  "freeMode": {
+    "badge": "免费",
+    "tooltip": "ARTEX-Free:此处仅提供免费模型。"
   }
 }

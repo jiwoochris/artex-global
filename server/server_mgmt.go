@@ -1888,6 +1888,12 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	if p.Format != "openai" || p.MaxTokensField != llm.MaxTokensFieldCompletion {
 		p.MaxTokensField = ""
 	}
+	routing, err := normalizeProviderRouting(p.ProviderRouting)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	p.ProviderRouting = routing
 	id, err := pg.SaveProfile(&p)
 	if err != nil {
 		writeErr(w, 500, err.Error())

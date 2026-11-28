@@ -648,6 +648,10 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   // SSE connection state — surfaced so a dropped realtime link is visible, never
   // silently shown as "no messages".
   const [sseLive, setSseLive] = React.useState(false);
+  // Set only by a real stream error. Behind a reverse proxy the stream "opens" when its
+  // first byte arrives (up to the 20s keep-alive ping on a quiet task), so "not live yet"
+  // alone is not a reason to show "Reconnecting".
+  const [sseError, setSseError] = React.useState(false);
   // Whole-task token total (all agents), polled from the backend aggregate.
   const [taskTokens, setTaskTokens] = React.useState<TokenTotal | null>(null);
   const [sessionTokens, setSessionTokens] = React.useState<Record<string, SessionTokenUsage>>({});
@@ -904,6 +908,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     setSessionTokens({});
     setLLMResolutions(null);
     setSseLive(false);
+    setSseError(false);
     setActiveId(MAIN_ID); // a stale worker id from the previous task must not leak in
     setMainSegs([{ seq: 0, created_at: "" }]);
     setCurrentSeg(0);
@@ -990,8 +995,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${snapshotRef.current}`),
         );
         esRef.current = es;
-        es.onopen = () => setSseLive(true);
-        es.onerror = () => setSseLive(false); // EventSource auto-reconnects; DB compensates the gap
+        es.onopen = () => {
+          setSseLive(true);
+          setSseError(false);
+        };
+        es.onerror = () => {
+          setSseLive(false); // EventSource auto-reconnects; DB compensates the gap
+          setSseError(true);
+        };
         es.onmessage = (e) => {
           let a: Activity;
           try {
@@ -1659,7 +1670,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   </>
                 )}
               </button>
-              {!MOCK && (
+              {!MOCK && (sseLive || sseError) && (
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 text-[10px]",

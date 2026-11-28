@@ -24,6 +24,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { ApprovalExecutionFocus, useApprovalFocus, useApprovalHistory } from "@/components/approval-execution-focus";
+import { LLMSourceBadge, useLLMSourceLabel } from "@/components/llm-source-badge";
 import { MentionTextarea } from "@/components/mention-textarea";
 import { SideQuestionButton, SideQuestionWorkspace } from "@/components/side-question-workspace";
 import { TodoPopover } from "@/components/todo-popover";
@@ -59,6 +60,7 @@ import { mergeActivities } from "@/lib/activity-merge";
 import { useAgentLabels } from "@/lib/agent-i18n";
 import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
+import { pickableProfiles, useFreeMode } from "@/lib/free-mode";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { isBtwCommand } from "@/lib/side-questions";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
@@ -308,7 +310,12 @@ function LLMProfileRow({
   rightSlot?: React.ReactNode;
 }) {
   const t = useTranslations("chat");
+  const sourceLabel = useLLMSourceLabel();
   const [open, setOpen] = React.useState(false);
+  const freeMode = useFreeMode();
+  // ARTEX-Free: offer only cost-free models; keep the full list for resolving the
+  // current/default label so a paid selection still renders.
+  const options = React.useMemo(() => pickableProfiles(profiles, freeMode), [profiles, freeMode]);
   const activeDefault = profiles.find((p) => p.is_default);
   const current = selected != null ? profiles.find((p) => Number(p.id) === selected) : null;
   const defaultLabel = activeDefault
@@ -350,11 +357,11 @@ function LLMProfileRow({
             <span className="text-sm">{defaultLabel}</span>
             {activeDefault && (
               <span className="text-muted-foreground text-[11px]">
-                {activeDefault.format} · {activeDefault.model}
+                {activeDefault.format} · {activeDefault.model} · {sourceLabel(activeDefault)}
               </span>
             )}
           </button>
-          {profiles.map((p) => (
+          {options.map((p) => (
             <button
               key={p.id}
               type="button"
@@ -367,7 +374,10 @@ function LLMProfileRow({
                 selected === Number(p.id) && "bg-accent",
               )}
             >
-              <span className="text-sm">{p.name}</span>
+              <span className="flex items-center gap-1.5 text-sm">
+                {p.name}
+                <LLMSourceBadge profile={p} />
+              </span>
               <span className="text-muted-foreground text-[11px]">
                 {p.format} · {p.model}
               </span>
