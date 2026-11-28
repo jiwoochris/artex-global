@@ -880,6 +880,19 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if open, err := t.Store.HasOpenGoal(); err == nil && !open {
 			t.drainTriggers() // 丢弃累积的 done/finding 触发，避免 goalless 长会话里无界增长
 			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
+				// goal-decomposition race guard: a task whose goals are still being
+				// decomposed (createGoals wraps DecomposeGoalsWithProvider in
+				// Begin/EndLLMCall, on a separate goroutine) momentarily has NO open
+				// goal and NO active intent — firing done here false-completes the task
+				// until the goals land and the next heartbeat re-plans. Any in-flight LLM
+				// call for this task means work is still happening, so defer the goalless
+				// close; the goals are persisted before EndLLMCall, so the next round sees
+				// them. ponytail: covers the LLM-success path (the observed 9/9 false-done
+				// on LLM switch); the microsecond fallback-AddNode window after EndLLMCall
+				// on an LLM error is not guarded (raw-goal fallback lands right after).
+				if e.ActiveLLMCalls(t.ID) > 0 {
+					return
+				}
 				// frontier 抽干且无在跑意图 → 收尾。用 Guarded 版做 CAS，避免踩到并发的
 				// pause/delete/超时收尾的状态转换。
 				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done"); err != nil {

@@ -1272,7 +1272,9 @@
     "range": "{from}–{to} of {total}",
     "empty": "0 total",
     "prev": "Previous page",
-    "next": "Next page"
+    "next": "Next page",
+    "scrollForMore": "scroll down to load more",
+    "allLoaded": "all loaded"
   },
   "findings": {
     "title": "Vulnerabilities",
@@ -2430,7 +2432,15 @@
       "runningWorker": "Running workers",
       "created": "Created",
       "duration": "Duration",
-      "actions": "Actions"
+      "actions": "Actions",
+      "model": "Model",
+      "findingsShort": "C/H/M/L",
+      "goalProgressShort": "Goals",
+      "runningWorkerShort": "W",
+      "tokensTitle": "Tokens used: input + output + cache read",
+      "priority": "Priority",
+      "priorityShort": "Pri",
+      "priorityTitle": "Manual queue priority — green = most important"
     },
     "delete": {
       "detailAssets": "{n} assets deleted",
@@ -2475,7 +2485,15 @@
       "resumeTask": "Resume task",
       "pauseTask": "Pause task",
       "controlDisabled": "Can't pause or resume in this state",
-      "archiveAria": "Archive task #{id}"
+      "archiveAria": "Archive task #{id}",
+      "modelDefault": "Default",
+      "openFindings": {
+        "critical": "Open this task's critical findings",
+        "high": "Open this task's high findings",
+        "medium": "Open this task's medium findings",
+        "low": "Open this task's low findings"
+      },
+      "queuePosition": "Position {position} in the queue"
     },
     "archiveBlock": {
       "queued": "Queued tasks must be paused first",
@@ -2738,7 +2756,44 @@
       "validateSourceLimit": "You can link up to {max} source tasks",
       "createdToast": "Task created",
       "createFailed": "Creation failed: {msg}"
-    }
+    },
+    "contextMenu": {
+      "openNewTab": "Open in new tab",
+      "switchModel": "Switch model",
+      "changeCategory": "Move to category",
+      "copyId": "Copy task ID",
+      "copyName": "Copy task name",
+      "copiedId": "Copied task ID #{id}",
+      "copiedName": "Copied task name",
+      "modelUpdated": "Task #{id} model set to {model}",
+      "modelFailed": "Failed to change model: {msg}",
+      "categoryUpdated": "Task #{id} moved to {target}",
+      "categoryFailed": "Failed to move category: {msg}",
+      "archive": "Archive task",
+      "delete": "Delete task",
+      "noProfiles": "No LLM profiles configured",
+      "bulkPin": "Pin {count} tasks",
+      "bulkUnpin": "Unpin {count} tasks",
+      "bulkPinDone": "Updated pin on {count} tasks",
+      "bulkModelUpdated": "{count} tasks set to {model}",
+      "bulkCopyIds": "Copy {count} task IDs",
+      "bulkCopiedIds": "Copied {count} task IDs",
+      "bulkFailed": "{count} tasks failed: {items}"
+    },
+    "selectedFirst": "Selected on top",
+    "scrollLeft": "Scroll the table left",
+    "scrollRight": "Scroll the table right",
+    "resizeColumn": "Drag to resize the column; double-click to reset it",
+    "resetColumnWidths": "Reset column widths",
+    "resetColumnOrder": "Reset column order",
+    "priority": {
+      "edit": "Set priority",
+      "moveUp": "Move up in queue",
+      "moveDown": "Move down in queue",
+      "setFailed": "Priority update failed: {msg}"
+    },
+    "sortByPriority": "By importance",
+    "sortByPriorityTitle": "Sort by priority (most important first)"
   },
   "chatSendMode": {
     "option": {
@@ -3230,6 +3285,12 @@
       "title": "Display language",
       "desc": "The language of on-screen text and of the reports, summaries and chat replies the agents write. It takes effect immediately with no need to save. The on-screen language is stored in this browser only, so you will need to pick it again if you switch browsers or clear site data. The agent output language is stored on the server and applies from any browser.",
       "label": "Language"
+    },
+    "taskListScroll": {
+      "title": "List scrolling",
+      "desc": "When on, the tasks and findings lists load more rows automatically as you scroll down; when off, they go back to numbered pages.<br></br>This setting is <b>saved only in this browser</b> and is not synced to your account.",
+      "on": "Infinite scroll",
+      "off": "Numbered pages"
     }
   },
   "llmPage": {
@@ -3240,7 +3301,8 @@
       "new": "New",
       "tab": {
         "profiles": "Model profiles",
-        "retry": "Retry & backoff"
+        "retry": "Retry & backoff",
+        "concurrency": "Concurrency"
       },
       "empty": "No model profiles yet. Add your first one with \"New\" at the top right.",
       "toast": {
@@ -3249,7 +3311,10 @@
         "cannotDeleteActive": "You can't delete the active profile",
         "deleted": "Deleted: {name}",
         "deleteFailed": "Delete failed: {msg}"
-      }
+      },
+      "searchPlaceholder": "Search name, model, provider or URL",
+      "searchCount": "{shown}/{total}",
+      "searchEmpty": "No profile matches the search."
     },
     "card": {
       "proxy": "Proxy {proxy}",
@@ -3488,6 +3553,16 @@
         "saved": "Saved. Applies immediately (a call already in progress keeps using the previous values)",
         "saveFailed": "Save failed: {msg}"
       }
+    },
+    "concurrency": {
+      "hint": "Cap how many requests run at once per provider. The limit is per host and shared by every profile on it (e.g. all api.z.ai profiles). Empty = unlimited.",
+      "empty": "No providers yet. Add an LLM profile first.",
+      "profileCount": "{count} profiles",
+      "unlimited": "∞",
+      "save": "Save",
+      "saved": "Concurrency limits saved",
+      "saveFailed": "Save failed: {msg}",
+      "unlimitedNote": "0 or empty = unlimited"
     }
   },
   "notifyPage": {
@@ -3854,5 +3929,104 @@
     "evidence": "Evidence",
     "rootCause": "Root Cause Analysis",
     "remediation": "Remediation"
+  },
+  "taskRerun": {
+    "menuTrigger": "Rerun",
+    "copyAction": "Rerun with another model",
+    "continueAction": "Continue with another model",
+    "copyTitle": "Rerun #{id} with another model",
+    "copyDesc": "Creates a new task with the same description, goal, category, source tasks, companies and intercept rules, running on the model you pick. The model name is appended to its name. The original task is not changed.",
+    "continueTitle": "Continue #{id} with another model",
+    "continueDesc": "Switches this task to the model you pick and carries on from where it stopped: a running task uses it from its next step, a paused task is resumed, and a finished task is woken so the planner re-checks its goals on the new model.",
+    "modelLabel": "Model",
+    "modelPlaceholder": "Select a model",
+    "currentModel": "current",
+    "newName": "New task name",
+    "cancel": "Cancel",
+    "confirmCopy": "Create and start",
+    "confirmContinue": "Switch and continue",
+    "copied": "Task #{id} created on {model}",
+    "open": "Open",
+    "copyFailed": "Could not create the copy: {msg}",
+    "continued": "Task #{id} continues on {model}",
+    "switchedOnly": "Task #{id} switched to {model}, but it had no goal to wake it with",
+    "continueFailed": "Could not continue: {msg}",
+    "bulkCopyTitle": "Rerun {count} tasks with another model",
+    "bulkContinueTitle": "Continue {count} tasks with another model",
+    "bulkCopyDesc": "Creates one new task per selected task, with the same test definition, on the model you pick. Each name gets the model name appended. New tasks wait in the queue if the concurrency limit is reached.",
+    "bulkContinueDesc": "Switches the selected tasks to the model you pick. What happens next depends on each task's status, shown per group below. Untick a group to leave it out.",
+    "group": {
+      "active": "{count} running or queued",
+      "paused": "{count} paused",
+      "finished": "{count} finished (done, failed or timed out)",
+      "created": "{count} not started yet"
+    },
+    "groupEffect": {
+      "copy": "A new copy of each task starts; the originals are not changed.",
+      "active": "Uses the new model from its next step.",
+      "paused": "Switches the model and resumes the task.",
+      "finished": "Switches the model and wakes the task so the planner re-checks its goals; this spends tokens again.",
+      "created": "Switches the model; the task starts with it."
+    },
+    "bulkConfirmCopy": "Create {count} tasks",
+    "bulkConfirmContinue": "Continue {count} tasks",
+    "bulkProgress": "{done}/{total}…",
+    "bulkCopied": "{count} new tasks created on {model}",
+    "bulkContinued": "{count} tasks continue on {model}",
+    "bulkFailed": "{count} tasks failed: {items}",
+    "startNow": "Start right away",
+    "startNowOn": "Runs on the new model as soon as you confirm.",
+    "startNowOffCopy": "Copies are created paused; start them later from the list.",
+    "startNowOffContinue": "Only the model is switched; the tasks are not resumed or woken.",
+    "copyBadge": "Copy of #{id}",
+    "copyBadgeTitle": "Copied from task #{id}: {name}"
+  },
+  "llmSource": {
+    "api": "API",
+    "local": "Local",
+    "apiHint": "Direct Venice API with an API key: metered, billed per token."
+  },
+  "openRouter": {
+    "title": "OpenRouter providers",
+    "hint": "Pick which providers serve this model, in priority order. The list comes live from OpenRouter. Nothing picked = OpenRouter chooses automatically.",
+    "reload": "Reload providers",
+    "loadFailed": "Could not load providers: {error}",
+    "needModel": "Enter an OpenRouter model id like author/model to see its providers.",
+    "notListed": "no longer listed by OpenRouter",
+    "none": "OpenRouter lists no providers for this model.",
+    "priceTitle": "Input / output price per million tokens",
+    "mode": {
+      "prefer": "Prefer these, in order",
+      "only": "Use only these"
+    },
+    "allowFallbacks": "Fall back to other providers",
+    "sort": {
+      "none": "No sorting",
+      "price": "Cheapest first",
+      "throughput": "Fastest throughput first",
+      "latency": "Lowest latency first"
+    },
+    "auto": "Auto (OpenRouter routing)",
+    "cardLabel": "Provider:",
+    "summary": {
+      "only": "only",
+      "noFallback": "no fallback"
+    },
+    "loading": "Loading providers…",
+    "saved": "Provider updated for {name}",
+    "saveFailed": "Could not update the provider: {msg}",
+    "cacheCheck": {
+      "button": "Check cache",
+      "title": "Send the same long prompt twice and measure how much of the second call is read from the prompt cache. Costs a few thousand input tokens.",
+      "hit": "Cache hit: {pct}% of the repeat call came from the cache ({provider})",
+      "miss": "No cache hit: the repeat call was not served from the cache ({provider})",
+      "failed": "Cache check failed: {error}",
+      "usageLabel": "Cache {pct}%",
+      "usageTitle": "Real usage: {cached} of {input} input tokens were read from the prompt cache over {calls} calls.",
+      "checkLabel": "Cache {pct}% (check)",
+      "noHitLabel": "No cache hit (check)",
+      "failedLabel": "Cache check failed",
+      "checkTitle": "Last cache check ({when}, {provider}): the repeat call read {cached} of {prompt} prompt tokens from the cache."
+    }
   }
 }

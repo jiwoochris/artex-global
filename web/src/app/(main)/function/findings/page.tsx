@@ -19,6 +19,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { FindingRetestDialog } from "@/components/finding-retest-dialog";
+import { fetchWindow, LoadMoreSentinel } from "@/components/load-more-sentinel";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
+import { useListInfiniteScroll } from "@/lib/list-scroll";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import type {
   ActiveFindingRetest,
@@ -153,8 +155,18 @@ export default function FindingsPage() {
   const [stats, setStats] = React.useState<FindingStats>(EMPTY_STATS);
   const [statsLoaded, setStatsLoaded] = React.useState(false);
   const [preferencesHydrated, setPreferencesHydrated] = React.useState(false);
+  // Set when the page was opened from a task's C/H/M/L link; the first load then opens the
+  // finding directly if exactly one matches.
+  const openSingleLinkedFinding = React.useRef(false);
+  // A linked visit's filters are not saved as the list preferences; later changes are.
+  const skipLinkedPersist = React.useRef(false);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
+  // Infinite scroll (Settings → list scrolling): instead of one page, load the first
+  // flatVisible findings / groupVisible groups and grow the window as the list is scrolled.
+  const infiniteScroll = useListInfiniteScroll();
+  const [flatVisible, setFlatVisible] = React.useState(20);
+  const [groupVisible, setGroupVisible] = React.useState(10);
   const [deepenFinding, setDeepenFinding] = React.useState<Finding | null>(null);
   const [retestFinding, setRetestFinding] = React.useState<Finding | null>(null);
   const [activeRetests, setActiveRetests] = React.useState<Record<string, ActiveFindingRetest>>({});
@@ -220,11 +232,30 @@ export default function FindingsPage() {
         // Ignore malformed or legacy preferences and retain the defaults.
       }
     }
+    // A link from the tasks list (?task=<id>&severity=<sev>) wins over the stored
+    // preferences: show that task's findings of that severity in the flat list.
+    const params = new URLSearchParams(window.location.search);
+    const linkedTask = params.get("task");
+    if (linkedTask) {
+      const linkedSeverity = params.get("severity");
+      setView("flat");
+      setTask(linkedTask);
+      setSeverity(SEVERITIES.includes(linkedSeverity as Severity) ? (linkedSeverity as Severity) : "all");
+      setStatus("all");
+      setVulnclass("all");
+      setSearch("");
+      openSingleLinkedFinding.current = true;
+      skipLinkedPersist.current = true;
+    }
     setPreferencesHydrated(true);
   }, []);
 
   React.useEffect(() => {
     if (!preferencesHydrated) return;
+    if (skipLinkedPersist.current) {
+      skipLinkedPersist.current = false;
+      return;
+    }
     setLocalStorageValue(
       FINDING_LIST_PREFERENCE_KEY,
       JSON.stringify({ view, severity, status, vulnclass, task, sort }),
@@ -323,17 +354,22 @@ export default function FindingsPage() {
     const request = ++flatRequest.current;
     setFlat((current) => ({ ...current, loading: true }));
     try {
-      const result = await api.findingsPage({
-        page: flatPage,
-        pageSize: flatPageSize,
-        severity,
-        status,
-        vulnclass,
-        task,
-        query,
-        sort,
-        assetScope: activeAssetScope ?? undefined,
-      });
+      const fetchPage = (pageNumber: number, size: number) =>
+        api.findingsPage({
+          page: pageNumber,
+          pageSize: size,
+          severity,
+          status,
+          vulnclass,
+          task,
+          query,
+          sort,
+          assetScope: activeAssetScope ?? undefined,
+        });
+      // The backend caps one findings page at 200 rows.
+      const result = infiniteScroll
+        ? await fetchWindow(flatVisible, 200, fetchPage)
+        : await fetchPage(flatPage, flatPageSize);
       if (request !== flatRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setFlat({ items: result.items, total: result.total, loaded: true, loading: false });
     } catch {
@@ -341,7 +377,20 @@ export default function FindingsPage() {
       // Polling keeps the last successful snapshot visible.
       setFlat((current) => ({ ...current, loading: false }));
     }
-  }, [activeAssetScope, filterFingerprint, flatPage, flatPageSize, severity, status, vulnclass, task, query, sort]);
+  }, [
+    activeAssetScope,
+    filterFingerprint,
+    flatPage,
+    flatPageSize,
+    flatVisible,
+    infiniteScroll,
+    severity,
+    status,
+    vulnclass,
+    task,
+    query,
+    sort,
+  ]);
 
   // loadAssetTree 取整棵资产树。树不随选中节点变化(否则选一下就塌成一条链),
   // 所以这里不带 assetScope。
@@ -373,16 +422,19 @@ export default function FindingsPage() {
     if (activeFilterFingerprint.current !== requestFilter) return;
     const request = ++groupsRequest.current;
     try {
-      const result = await api.findingGroups({
-        page,
-        pageSize,
-        severity,
-        status,
-        vulnclass,
-        task,
-        query,
-        sort,
-      });
+      const fetchPage = (pageNumber: number, size: number) =>
+        api.findingGroups({
+          page: pageNumber,
+          pageSize: size,
+          severity,
+          status,
+          vulnclass,
+          task,
+          query,
+          sort,
+        });
+      // The backend caps one group page at 100 groups.
+      const result = infiniteScroll ? await fetchWindow(groupVisible, 100, fetchPage) : await fetchPage(page, pageSize);
       if (request !== groupsRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setGroups(result.items);
       setGroupTotal(result.total);
@@ -390,7 +442,7 @@ export default function FindingsPage() {
     } catch {
       // Polling keeps the last successful snapshot visible.
     }
-  }, [filterFingerprint, page, pageSize, severity, status, vulnclass, task, query, sort]);
+  }, [filterFingerprint, groupVisible, infiniteScroll, page, pageSize, severity, status, vulnclass, task, query, sort]);
 
   const loadGroup = React.useCallback(
     async (key: string, groupPage: number, groupPageSize: number) => {
@@ -514,6 +566,16 @@ export default function FindingsPage() {
     setAssetScope(null);
     setAssetTree(EMPTY_ASSET_TREE);
   }, [filterFingerprint]);
+
+  // A new filter, asset node, batch size or mode restarts the loaded window at one batch.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these inputs intentionally restart the window.
+  React.useEffect(() => {
+    setFlatVisible(flatPageSize);
+  }, [filterFingerprint, assetScope, flatPageSize, infiniteScroll]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these inputs intentionally restart the window.
+  React.useEffect(() => {
+    setGroupVisible(pageSize);
+  }, [filterFingerprint, pageSize, infiniteScroll]);
 
   // 换资产节点等于换了一份结果集,回到第一页。
   React.useEffect(() => {
@@ -662,6 +724,12 @@ export default function FindingsPage() {
     [expanded, reports],
   );
 
+  React.useEffect(() => {
+    if (!openSingleLinkedFinding.current || !flat.loaded) return;
+    openSingleLinkedFinding.current = false;
+    if (flat.total === 1 && flat.items[0]) toggleRow(flat.items[0]);
+  }, [flat, toggleRow]);
+
   // saveEdit 保存当前展开行的名称/类别/严重等级,回写本地列表并刷新统计(类别下拉/严重计数可能变)。
   const saveEdit = React.useCallback(
     async (f: Finding) => {
@@ -799,10 +867,17 @@ export default function FindingsPage() {
         ) : (
           <>
             <FindingsTable items={flat.items} selectAllLabel={t("selectAllPage")} {...rowProps} />
+            {infiniteScroll && flatVisible < flat.total && (
+              <LoadMoreSentinel
+                busy={flat.loading || flat.items.length < flatVisible}
+                onLoadMore={() => setFlatVisible((count) => count + flatPageSize)}
+              />
+            )}
             <TablePagination
               page={flatPage}
               pageSize={flatPageSize}
               total={flat.total}
+              infiniteShown={infiniteScroll ? flat.items.length : undefined}
               onPageChange={setFlatPage}
               onPageSizeChange={(nextSize) => {
                 setFlatPageSize(nextSize);
@@ -1119,10 +1194,17 @@ export default function FindingsPage() {
                 <CardContent className="py-12 text-center text-sm text-muted-foreground">{t("empty")}</CardContent>
               </Card>
             )}
+            {infiniteScroll && groupVisible < groupTotal && (
+              <LoadMoreSentinel
+                busy={groups.length < groupVisible}
+                onLoadMore={() => setGroupVisible((count) => count + pageSize)}
+              />
+            )}
             <TablePagination
               page={page}
               pageSize={pageSize}
               total={groupTotal}
+              infiniteShown={infiniteScroll ? groups.length : undefined}
               onPageChange={setPage}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize);

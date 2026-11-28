@@ -47,7 +47,10 @@ type TaskDTO struct {
 	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
 	Paused             bool               `json:"paused"`
 	Queued             bool               `json:"queued"`
-	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
+	QueuePosition      int                `json:"queue_position,omitempty"` // 1-based admission order among queued tasks (list endpoint only)
+	QueuedAtUnix       int64              `json:"queued_at_unix,omitempty"` // when the task entered the queue, unix seconds
+	Priority           int                `json:"priority"`                 // manual queue priority (higher = admitted sooner; 0 = default FIFO)
+	Tokens             TokenTotalDTO      `json:"tokens"`                   // whole-task token consumption
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
 	InFlight           int                `json:"in_flight"`                // 运行中 Worker 数（state=running 的意图）
@@ -61,6 +64,11 @@ type TaskDTO struct {
 	ArchiveBlockedBy   string             `json:"archive_blocked_by_task_id,omitempty"`
 	CompanyIDs         []int64            `json:"company_ids"`
 	CoverageEnabled    bool               `json:"coverage_enabled"` // 资产覆盖度功能开关(创建时定)
+	// CopyOfTaskID is the task this one was copied from ("rerun with another model").
+	CopyOfTaskID string `json:"copy_of_task_id,omitempty"`
+	// Creation settings a copy needs to repeat the same test.
+	TimeoutSeconds       int `json:"timeout_seconds"`
+	PlanHeartbeatSeconds int `json:"plan_heartbeat_seconds"`
 }
 
 // FindingSeverityDTO 是任务列表里按严重度分档的漏洞计数（严重/高/中/低）。
@@ -110,31 +118,44 @@ func taskDTO(t *Task, status string) TaskDTO {
 	}
 	profileIDs := append(make([]int64, 0, len(llmState.ProfileIDs)), llmState.ProfileIDs...)
 	return TaskDTO{
-		ID:                 t.ID,
-		ExplorationID:      t.ExpID,
-		Name:               lifecycle.Name,
-		CategoryID:         lifecycle.CategoryID,
-		CategoryName:       lifecycle.CategoryName,
-		Pinned:             lifecycle.PinnedAt > 0,
-		PinnedAt:           completedRFC(lifecycle.PinnedAt),
-		Description:        t.Description,
-		Goal:               t.Goal,
-		Status:             status,
-		CreatedAt:          rfc3339(time.Unix(t.CreatedAt, 0)),
-		CreatedUnix:        t.CreatedAt,
-		CompletedAt:        completedRFC(lifecycle.CompletedAt),
-		CompletedUnix:      lifecycle.CompletedAt,
-		Paused:             lifecycle.Paused,
-		Queued:             lifecycle.Queued,
-		LLMProfileID:       llmState.ProfileID,
-		LLMProfileIDs:      profileIDs,
-		ActiveLLMProfileID: llmState.ActiveID,
-		LLMFailoverState:   llmState.FailoverState,
-		LLMFailoverReason:  llmState.FailoverReason,
-		SourceTaskIDs:      sourceIDs,
-		CompanyIDs:         lifecycle.CompanyIDs,
-		CoverageEnabled:    t.CoverageEnabled,
+		ID:                   t.ID,
+		ExplorationID:        t.ExpID,
+		Name:                 lifecycle.Name,
+		CategoryID:           lifecycle.CategoryID,
+		CategoryName:         lifecycle.CategoryName,
+		Pinned:               lifecycle.PinnedAt > 0,
+		PinnedAt:             completedRFC(lifecycle.PinnedAt),
+		Description:          t.Description,
+		Goal:                 t.Goal,
+		Status:               status,
+		CreatedAt:            rfc3339(time.Unix(t.CreatedAt, 0)),
+		CreatedUnix:          t.CreatedAt,
+		CompletedAt:          completedRFC(lifecycle.CompletedAt),
+		CompletedUnix:        lifecycle.CompletedAt,
+		Paused:               lifecycle.Paused,
+		Queued:               lifecycle.Queued,
+		QueuedAtUnix:         queuedAtUnix(lifecycle),
+		Priority:             lifecycle.Priority,
+		LLMProfileID:         llmState.ProfileID,
+		LLMProfileIDs:        profileIDs,
+		ActiveLLMProfileID:   llmState.ActiveID,
+		LLMFailoverState:     llmState.FailoverState,
+		LLMFailoverReason:    llmState.FailoverReason,
+		SourceTaskIDs:        sourceIDs,
+		CompanyIDs:           lifecycle.CompanyIDs,
+		CoverageEnabled:      t.CoverageEnabled,
+		CopyOfTaskID:         t.CopyOf,
+		TimeoutSeconds:       t.TimeoutSeconds,
+		PlanHeartbeatSeconds: t.PlanHeartbeatSeconds,
 	}
+}
+
+// queuedAtUnix converts the internal nanosecond queue key to unix seconds (0 when not queued).
+func queuedAtUnix(lifecycle taskLifecycleState) int64 {
+	if !lifecycle.Queued || lifecycle.QueuedAt <= 0 {
+		return 0
+	}
+	return lifecycle.QueuedAt / int64(time.Second)
 }
 
 // completedRFC renders a unix completion time as RFC3339, or "" when unset (0).
@@ -613,6 +634,10 @@ type LLMProfileDTO struct {
 	// 自定义会话头名：非空时每次请求带该 HTTP 头，头值=当前会话/意图的 session id。
 	// ''=不发送。用于按 session-id 头做提示缓存/粘性路由的网关。
 	SessionHeaderKey string `json:"session_header_key"`
+	// OpenRouter 的 provider 路由对象(JSON 文本);'' = 默认路由。仅对 openrouter.ai 生效。
+	ProviderRouting string `json:"provider_routing"`
+	// 最近一次提示缓存检查结果(JSON);'' = 从未检查。
+	CacheCheck string `json:"cache_check"`
 	// 本配置对重试的覆盖(建连/空响应/同 provider 安全窗口)。每项 attempts:
 	// 0=继承全局策略 | -1=关闭该层重试 | >0=次数；interval_ms: 0=用默认指数退避 |
 	// >0=改用该固定毫秒间隔。全 0 = 完全跟随全局，即历史行为。
@@ -640,6 +665,8 @@ func llmProfileDTO(p *db.LLMProfile) LLMProfileDTO {
 		MaxTokens:        p.MaxTokens,
 		MaxTokensField:   p.MaxTokensField,
 		SessionHeaderKey: p.SessionHeaderKey,
+		ProviderRouting:  p.ProviderRouting,
+		CacheCheck:       p.CacheCheck,
 		Retry:            p.Retry,
 	}
 }

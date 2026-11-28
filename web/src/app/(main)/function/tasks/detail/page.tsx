@@ -5,12 +5,24 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  CopyPlusIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  StepForwardIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
+import { CopyOfBadge, TaskModelRerunDialog, type TaskRerunMode } from "@/components/task-model-rerun-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -24,6 +36,12 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
@@ -216,6 +234,8 @@ function TaskDetailInner() {
   const [interceptPendingCount, setInterceptPendingCount] = React.useState(0);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
+  const [rerunMode, setRerunMode] = React.useState<TaskRerunMode | null>(null);
+  const tRerun = useTranslations("taskRerun");
 
   React.useEffect(() => {
     api
@@ -364,6 +384,7 @@ function TaskDetailInner() {
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold" title={task.name || task.description}>
             {task.name || task.description}
           </h1>
+          {task.copy_of_task_id && <CopyOfBadge sourceId={task.copy_of_task_id} />}
           <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
             {task.id}
           </code>
@@ -396,6 +417,37 @@ function TaskDetailInner() {
             {controlIcon}
             {controlLabel}
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" disabled={profiles.length === 0}>
+                <RefreshCwIcon data-icon="inline-start" />
+                <span className="hidden md:inline">{tRerun("menuTrigger")}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuItem onSelect={() => setRerunMode("copy")}>
+                <CopyPlusIcon />
+                <span>{tRerun("copyAction")}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setRerunMode("continue")}>
+                <StepForwardIcon />
+                <span>{tRerun("continueAction")}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {rerunMode && (
+            <TaskModelRerunDialog
+              task={task}
+              profiles={profiles}
+              mode={rerunMode}
+              open
+              onOpenChange={(open) => {
+                if (!open) setRerunMode(null);
+              }}
+              paused={paused}
+              onDone={load}
+            />
+          )}
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
         {/* Tabs */}

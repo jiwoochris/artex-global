@@ -61,6 +61,12 @@ type LLMProfile struct {
 	// or sticky routing off a session-id header. "" = not sent. Maps to
 	// agent.Config.SessionHeaderKey.
 	SessionHeaderKey string `json:"session_header_key"`
+	// ProviderRouting is OpenRouter's "provider" request object as JSON text, e.g.
+	// {"order":["deepinfra/fp8"],"allow_fallbacks":false}. Sent only to openrouter.ai.
+	// "" = OpenRouter's default routing. Maps to agent.Config.ProviderRouting.
+	ProviderRouting string `json:"provider_routing"`
+	// CacheCheck is the last prompt-cache check result as JSON ("" = never checked).
+	CacheCheck string `json:"cache_check"`
 	// Retry overrides this profile's share of the retry ladder. Zero value =
 	// inherit the global policy (LLMRetryPolicy), so an untouched profile behaves
 	// exactly as before. See RetryOverride.
@@ -80,15 +86,15 @@ type RetryOverride struct {
 // profileCols is the read column list (hint variant, no api key) shared by the
 // list query; profileColsKey is the same with api_key for the single-row loads.
 const profileRetryCols = `COALESCE(retry_connect_attempts,0),COALESCE(retry_connect_interval_ms,0),COALESCE(retry_empty_attempts,0),COALESCE(retry_empty_interval_ms,0),COALESCE(retry_stream_attempts,0),COALESCE(retry_stream_interval_ms,0)`
-const profileCols = `id,name,format,COALESCE(base_url,''),COALESCE(proxy,''),model,COALESCE(api_key_hint,''),rate_per_second,rate_per_minute,context_window_k,COALESCE(reasoning_effort,''),is_default,priority,pool_exclude,COALESCE(thinking_type,''),COALESCE(streaming,true),COALESCE(max_tokens,0),COALESCE(max_tokens_field,''),COALESCE(session_header_key,''),` + profileRetryCols
-const profileColsKey = `id,name,format,COALESCE(base_url,''),COALESCE(proxy,''),model,COALESCE(api_key,''),rate_per_second,rate_per_minute,context_window_k,COALESCE(reasoning_effort,''),is_default,priority,pool_exclude,COALESCE(thinking_type,''),COALESCE(streaming,true),COALESCE(max_tokens,0),COALESCE(max_tokens_field,''),COALESCE(session_header_key,''),` + profileRetryCols
+const profileCols = `id,name,format,COALESCE(base_url,''),COALESCE(proxy,''),model,COALESCE(api_key_hint,''),rate_per_second,rate_per_minute,context_window_k,COALESCE(reasoning_effort,''),is_default,priority,pool_exclude,COALESCE(thinking_type,''),COALESCE(streaming,true),COALESCE(max_tokens,0),COALESCE(max_tokens_field,''),COALESCE(session_header_key,''),COALESCE(provider_routing,''),COALESCE(cache_check,''),` + profileRetryCols
+const profileColsKey = `id,name,format,COALESCE(base_url,''),COALESCE(proxy,''),model,COALESCE(api_key,''),rate_per_second,rate_per_minute,context_window_k,COALESCE(reasoning_effort,''),is_default,priority,pool_exclude,COALESCE(thinking_type,''),COALESCE(streaming,true),COALESCE(max_tokens,0),COALESCE(max_tokens_field,''),COALESCE(session_header_key,''),COALESCE(provider_routing,''),COALESCE(cache_check,''),` + profileRetryCols
 
 // scanProfile reads one row in the profileCols / profileColsKey column order. The
 // 7th column lands in APIKeyHint or APIKey depending on which list the caller used.
 func scanProfile(sc interface{ Scan(...any) error }, into *string, p *LLMProfile) error {
 	return sc.Scan(&p.ID, &p.Name, &p.Format, &p.BaseURL, &p.Proxy, &p.Model, into,
 		&p.RatePerSecond, &p.RatePerMinute, &p.ContextWindowK, &p.ReasoningEffort, &p.IsDefault, &p.Priority, &p.PoolExclude, &p.ThinkingType, &p.Streaming,
-		&p.MaxTokens, &p.MaxTokensField, &p.SessionHeaderKey,
+		&p.MaxTokens, &p.MaxTokensField, &p.SessionHeaderKey, &p.ProviderRouting, &p.CacheCheck,
 		&p.Retry.Connect.Attempts, &p.Retry.Connect.IntervalMS,
 		&p.Retry.Empty.Attempts, &p.Retry.Empty.IntervalMS,
 		&p.Retry.Stream.Attempts, &p.Retry.Stream.IntervalMS)
@@ -157,7 +163,35 @@ ORDER BY is_default DESC, priority DESC, id ASC`)
 }
 
 // SaveProfile inserts (id==0) or updates a profile. Empty apiKey on update keeps existing.
+// provider_routing is written by a follow-up statement so the long column lists stay as
+// they were.
 func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
+	id, err := d.saveProfileColumns(p)
+	if err != nil {
+		return id, err
+	}
+	return id, d.SetProfileProviderRouting(id, p.ProviderRouting)
+}
+
+// SetProfileProviderRouting stores a profile's OpenRouter provider routing JSON ("" clears it).
+func (d *DB) SetProfileProviderRouting(id int64, routing string) error {
+	res, err := d.Exec(`UPDATE llm_profiles SET provider_routing=$1 WHERE id=$2`, routing, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrLLMProfileNotFound
+	}
+	return nil
+}
+
+// SetProfileCacheCheck stores a profile's last prompt-cache check result (JSON).
+func (d *DB) SetProfileCacheCheck(id int64, result string) error {
+	_, err := d.Exec(`UPDATE llm_profiles SET cache_check=$1 WHERE id=$2`, result, id)
+	return err
+}
+
+func (d *DB) saveProfileColumns(p *LLMProfile) (int64, error) {
 	hint := p.APIKeyHint
 	if len(p.APIKey) >= 4 {
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]

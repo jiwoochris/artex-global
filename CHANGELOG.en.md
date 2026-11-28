@@ -8,6 +8,10 @@ The upstream ARTEX project's per-version release history (0.3.x and earlier) and
 
 ## [Unreleased]
 
+### Added
+
+- **Task UX suite for the dashboard.** The tasks table gains a right-click context menu, drag-to-select with bulk actions, a model menu, "rerun / continue with another model" (single and bulk, with a "Copy of #id" badge), a manual priority column with queue reordering, sortable / reorderable / resizable columns, a token column, severity counts that link to filtered findings, and optional infinite scroll. The LLM page gains profile search, source badges, OpenRouter provider routing, a prompt-cache check and a per-provider concurrency tab.
+
 ### Localization (i18n)
 
 - **Server console logs and the startup banner are now always English,** regardless of the display language, and a test fails if a non-ASCII message enters a log call. Runtime values such as model-written text and target names are printed as they are.
