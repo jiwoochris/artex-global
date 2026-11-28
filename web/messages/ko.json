@@ -1272,7 +1272,9 @@
     "range": "{from}–{to} / 총 {total}건",
     "empty": "총 0건",
     "prev": "이전 페이지",
-    "next": "다음 페이지"
+    "next": "다음 페이지",
+    "scrollForMore": "아래로 스크롤하여 더 불러오기",
+    "allLoaded": "모두 불러옴"
   },
   "findings": {
     "title": "취약점",
@@ -2430,7 +2432,15 @@
       "runningWorker": "실행 중 Worker",
       "created": "생성 시각",
       "duration": "실행 시간",
-      "actions": "동작"
+      "actions": "동작",
+      "model": "모델",
+      "findingsShort": "C/H/M/L",
+      "goalProgressShort": "목표",
+      "runningWorkerShort": "W",
+      "tokensTitle": "사용한 토큰: 입력 + 출력 + 캐시 읽기",
+      "priority": "우선순위",
+      "priorityShort": "우선",
+      "priorityTitle": "수동 대기열 우선순위 — 초록일수록 중요"
     },
     "delete": {
       "detailAssets": "자산 {n}건 삭제",
@@ -2475,7 +2485,15 @@
       "resumeTask": "작업 재개",
       "pauseTask": "작업 일시정지",
       "controlDisabled": "이 상태에서는 일시정지하거나 재개할 수 없습니다",
-      "archiveAria": "작업 #{id} 보관"
+      "archiveAria": "작업 #{id} 보관",
+      "modelDefault": "기본값",
+      "openFindings": {
+        "critical": "이 작업의 치명적 취약점 열기",
+        "high": "이 작업의 고위험 취약점 열기",
+        "medium": "이 작업의 중위험 취약점 열기",
+        "low": "이 작업의 저위험 취약점 열기"
+      },
+      "queuePosition": "대기열 {position}번째"
     },
     "archiveBlock": {
       "queued": "대기 중인 작업은 먼저 일시정지해야 합니다",
@@ -2738,7 +2756,44 @@
       "validateSourceLimit": "소스 작업은 최대 {max}개까지 연결할 수 있습니다",
       "createdToast": "작업을 만들었습니다",
       "createFailed": "생성 실패: {msg}"
-    }
+    },
+    "contextMenu": {
+      "openNewTab": "새 탭에서 열기",
+      "switchModel": "모델 전환",
+      "changeCategory": "카테고리로 이동",
+      "copyId": "작업 ID 복사",
+      "copyName": "작업 이름 복사",
+      "copiedId": "작업 ID #{id} 복사됨",
+      "copiedName": "작업 이름 복사됨",
+      "modelUpdated": "작업 #{id}의 모델이 {model}(으)로 설정되었습니다",
+      "modelFailed": "모델 변경 실패: {msg}",
+      "categoryUpdated": "작업 #{id}이(가) {target}(으)로 이동되었습니다",
+      "categoryFailed": "카테고리 이동 실패: {msg}",
+      "archive": "작업 보관",
+      "delete": "작업 삭제",
+      "noProfiles": "구성된 LLM 프로필이 없습니다",
+      "bulkPin": "작업 {count}개 고정",
+      "bulkUnpin": "작업 {count}개 고정 해제",
+      "bulkPinDone": "작업 {count}개의 고정 상태 업데이트",
+      "bulkModelUpdated": "{count}개 작업을 {model}로 설정",
+      "bulkCopyIds": "작업 ID {count}개 복사",
+      "bulkCopiedIds": "작업 ID {count}개를 복사했습니다",
+      "bulkFailed": "{count}개 작업 실패: {items}"
+    },
+    "selectedFirst": "선택 항목을 위로",
+    "scrollLeft": "테이블을 왼쪽으로 스크롤",
+    "scrollRight": "테이블을 오른쪽으로 스크롤",
+    "resizeColumn": "드래그하여 열 너비를 조정하고, 두 번 클릭하여 열 너비를 재설정하세요",
+    "resetColumnWidths": "열 너비 재설정",
+    "resetColumnOrder": "열 순서 재설정",
+    "priority": {
+      "edit": "우선순위 설정",
+      "moveUp": "대기열에서 위로",
+      "moveDown": "대기열에서 아래로",
+      "setFailed": "우선순위 업데이트 실패: {msg}"
+    },
+    "sortByPriority": "중요도순",
+    "sortByPriorityTitle": "우선순위로 정렬(중요한 순)"
   },
   "chatSendMode": {
     "option": {
@@ -3230,6 +3285,12 @@
       "title": "표시 언어",
       "desc": "화면 문구와 에이전트가 쓰는 리포트·요약·대화 응답의 언어입니다. 선택하면 즉시 적용되고 따로 저장할 필요가 없습니다. 화면 문구 언어는 이 브라우저에만 저장되므로, 브라우저를 바꾸거나 사이트 데이터를 지우면 다시 골라야 합니다. 에이전트 출력 언어는 서버에 저장되어 다른 브라우저에서 접속해도 그대로 적용됩니다.",
       "label": "언어"
+    },
+    "taskListScroll": {
+      "title": "목록 스크롤",
+      "desc": "켜면 작업 목록과 취약점 목록이 아래로 스크롤할 때마다 행을 자동으로 더 불러오고, 끄면 번호가 매겨진 페이지로 돌아갑니다.<br></br>이 설정은 <b>이 브라우저에만 저장</b>되고 계정과 동기화되지 않습니다.",
+      "on": "무한 스크롤",
+      "off": "번호가 매겨진 페이지"
     }
   },
   "llmPage": {
@@ -3240,7 +3301,8 @@
       "new": "새로 만들기",
       "tab": {
         "profiles": "모델 설정",
-        "retry": "재시도와 백오프"
+        "retry": "재시도와 백오프",
+        "concurrency": "동시 실행"
       },
       "empty": "아직 모델 설정이 없습니다. 오른쪽 위 「새로 만들기」로 첫 설정을 추가하세요.",
       "toast": {
@@ -3249,7 +3311,10 @@
         "cannotDeleteActive": "현재 활성 설정은 삭제할 수 없습니다",
         "deleted": "삭제함: {name}",
         "deleteFailed": "삭제 실패: {msg}"
-      }
+      },
+      "searchPlaceholder": "이름, 모델, 제공업체 또는 URL 검색",
+      "searchCount": "{shown}/{total}",
+      "searchEmpty": "검색 조건과 일치하는 프로필이 없습니다."
     },
     "card": {
       "proxy": "프록시 {proxy}",
@@ -3488,6 +3553,16 @@
         "saved": "저장했습니다. 즉시 적용됩니다(지금 진행 중인 이번 호출은 이전 값을 그대로 씁니다)",
         "saveFailed": "저장 실패: {msg}"
       }
+    },
+    "concurrency": {
+      "hint": "공급자별로 동시에 실행되는 요청 수를 제한합니다. 제한은 호스트 단위이며 해당 호스트의 모든 프로필이 공유합니다(예: 모든 api.z.ai 프로필). 비어 있으면 무제한입니다.",
+      "empty": "아직 공급자가 없습니다. 먼저 LLM 프로필을 추가하세요.",
+      "profileCount": "프로필 {count}개",
+      "unlimited": "∞",
+      "save": "저장",
+      "saved": "동시 실행 제한을 저장했습니다",
+      "saveFailed": "저장 실패: {msg}",
+      "unlimitedNote": "0 또는 비어 있음 = 무제한"
     }
   },
   "notifyPage": {
@@ -3854,5 +3929,104 @@
     "evidence": "증거",
     "rootCause": "근본 원인 분석",
     "remediation": "수정 권고"
+  },
+  "taskRerun": {
+    "menuTrigger": "다시 실행",
+    "copyAction": "다른 모델로 다시 실행",
+    "continueAction": "다른 모델로 계속하기",
+    "copyTitle": "작업 #{id}을(를) 다른 모델로 다시 실행",
+    "copyDesc": "같은 설명, 목표, 카테고리, 소스 작업, 회사 및 인터셉트 규칙으로 새 작업을 만들고, 선택한 모델에서 실행합니다. 모델 이름은 작업 이름 끝에 추가됩니다. 원래 작업은 변경되지 않습니다.",
+    "continueTitle": "작업 #{id}을(를) 다른 모델로 계속하기",
+    "continueDesc": "이 작업을 선택한 모델로 전환하고 중단된 지점부터 계속합니다. 실행 중인 작업은 다음 단계부터 해당 모델을 사용하고, 일시정지된 작업은 재개되며, 완료된 작업은 새 모델에서 플래너가 목표를 다시 확인하도록 다시 활성화됩니다.",
+    "modelLabel": "모델",
+    "modelPlaceholder": "모델 선택",
+    "currentModel": "현재",
+    "newName": "새 작업 이름",
+    "cancel": "취소",
+    "confirmCopy": "생성 후 시작",
+    "confirmContinue": "전환 후 계속",
+    "copied": "작업 #{id}이(가) {model}에서 생성되었습니다",
+    "open": "열기",
+    "copyFailed": "복사본을 만들 수 없습니다: {msg}",
+    "continued": "작업 #{id}이(가) {model}에서 계속됩니다",
+    "switchedOnly": "작업 #{id}이(가) {model}(으)로 전환되었지만, 활성화할 목표가 없습니다",
+    "continueFailed": "계속할 수 없습니다: {msg}",
+    "bulkCopyTitle": "다른 모델로 {count}개 작업 다시 실행",
+    "bulkContinueTitle": "다른 모델로 {count}개 작업 계속하기",
+    "bulkCopyDesc": "선택한 각 작업에 대해 동일한 테스트 정의를 사용하고, 선택한 모델로 실행되는 새 작업을 하나 만듭니다. 각 작업 이름에는 모델 이름이 추가됩니다. 동시 실행 한도에 도달하면 새 작업은 대기열에서 기다립니다.",
+    "bulkContinueDesc": "선택한 작업을 선택한 모델로 전환합니다. 이후 동작은 각 작업의 상태에 따라 달라지며, 아래에 그룹별로 표시됩니다. 제외할 그룹은 선택 해제하세요.",
+    "group": {
+      "active": "{count}개 작업 실행 중 또는 대기 중",
+      "paused": "{count}개 작업 일시 중지됨",
+      "finished": "{count}개 작업 종료됨(완료, 실패 또는 시간 초과)",
+      "created": "{count}개 작업 아직 시작되지 않음"
+    },
+    "groupEffect": {
+      "copy": "각 작업의 새 복사본이 시작되며 원본 작업은 변경되지 않습니다.",
+      "active": "다음 단계부터 새 모델을 사용합니다.",
+      "paused": "모델을 전환하고 작업을 재개합니다.",
+      "finished": "모델을 전환하고 작업을 깨워 플래너가 목표를 다시 확인하도록 합니다. 토큰을 다시 소모합니다.",
+      "created": "모델을 전환하며 작업은 해당 모델로 시작됩니다."
+    },
+    "bulkConfirmCopy": "{count}개 작업 만들기",
+    "bulkConfirmContinue": "{count}개 작업 계속하기",
+    "bulkProgress": "{done}/{total}…",
+    "bulkCopied": "{model}로 새 작업 {count}개 생성됨",
+    "bulkContinued": "{model}로 {count}개 작업 계속됨",
+    "bulkFailed": "{count}개 작업 실패: {items}",
+    "startNow": "바로 시작",
+    "startNowOn": "확인하는 즉시 새 모델로 실행됩니다.",
+    "startNowOffCopy": "복사본은 일시 중지된 상태로 생성되며, 나중에 목록에서 시작할 수 있습니다.",
+    "startNowOffContinue": "모델만 전환되며 작업은 재개되거나 활성화되지 않습니다.",
+    "copyBadge": "작업 #{id}의 복사본",
+    "copyBadgeTitle": "작업 #{id}: {name}에서 복사됨"
+  },
+  "llmSource": {
+    "api": "API",
+    "local": "로컬",
+    "apiHint": "API 키로 Venice API에 직접 연결: 사용량에 따라 과금되며 토큰 단위로 청구됩니다."
+  },
+  "openRouter": {
+    "title": "OpenRouter 프로바이더",
+    "hint": "이 모델을 제공하는 프로바이더를 우선순위에 따라 선택하세요. 목록은 OpenRouter에서 실시간으로 가져옵니다. 선택하지 않으면 OpenRouter가 자동으로 선택합니다.",
+    "reload": "프로바이더 새로고침",
+    "loadFailed": "프로바이더를 불러오지 못했습니다: {error}",
+    "needModel": "프로바이더를 확인하려면 author/model과 같은 OpenRouter 모델 ID를 입력하세요.",
+    "notListed": "OpenRouter에 더 이상 등록되지 않음",
+    "none": "OpenRouter에 이 모델의 프로바이더가 등록되어 있지 않습니다.",
+    "priceTitle": "토큰 100만 개당 입력 / 출력 가격",
+    "mode": {
+      "prefer": "다음 프로바이더를 순서대로 우선 사용",
+      "only": "다음 프로바이더만 사용"
+    },
+    "allowFallbacks": "다른 프로바이더로 대체",
+    "sort": {
+      "none": "정렬 안 함",
+      "price": "저렴한 순",
+      "throughput": "처리량이 높은 순",
+      "latency": "지연 시간이 짧은 순"
+    },
+    "auto": "자동(OpenRouter 라우팅)",
+    "cardLabel": "프로바이더:",
+    "summary": {
+      "only": "만",
+      "noFallback": "대체 없음"
+    },
+    "loading": "프로바이더 불러오는 중…",
+    "saved": "{name}의 프로바이더가 업데이트되었습니다",
+    "saveFailed": "프로바이더를 업데이트하지 못했습니다: {msg}",
+    "cacheCheck": {
+      "button": "프롬프트 캐시 확인",
+      "title": "동일한 긴 프롬프트를 두 번 보내고, 두 번째 호출에서 얼마나 많은 부분이 프롬프트 캐시에서 읽혔는지 측정합니다. 수천 개의 입력 토큰이 사용됩니다.",
+      "hit": "캐시 적중: 반복 호출의 {pct}%가 캐시에서 읽혔습니다 ({provider})",
+      "miss": "캐시 적중 없음: 반복 호출이 캐시에서 제공되지 않았습니다 ({provider})",
+      "failed": "캐시 확인 실패: {error}",
+      "usageLabel": "캐시 {pct}%",
+      "usageTitle": "실제 사용량: {calls}번의 호출에서 입력 토큰 {input}개 중 {cached}개를 프롬프트 캐시에서 읽었습니다.",
+      "checkLabel": "캐시 {pct}% (확인)",
+      "noHitLabel": "캐시 적중 없음 (확인)",
+      "failedLabel": "캐시 확인 실패",
+      "checkTitle": "마지막 캐시 확인({when}, {provider}): 반복 호출에서 프롬프트 토큰 {prompt}개 중 {cached}개를 캐시에서 읽었습니다."
+    }
   }
 }

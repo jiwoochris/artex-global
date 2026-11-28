@@ -434,6 +434,11 @@ ALTER TABLE llm_profiles ADD  CONSTRAINT llm_profiles_max_tokens_check
     CHECK (max_tokens >= 0);
 -- 自定义会话头名；补旧库。默认 '' = 不发送，旧配置行为不变。
 ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS session_header_key TEXT NOT NULL DEFAULT '';
+-- OpenRouter provider routing: the JSON "provider" object sent with every request to
+-- openrouter.ai (order/only/ignore/allow_fallbacks/sort). '' = OpenRouter's default routing.
+ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS provider_routing TEXT NOT NULL DEFAULT '';
+-- Last prompt-cache check result (JSON: provider, per-call prompt/cached tokens, hit %, time). '' = never checked.
+ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS cache_check TEXT NOT NULL DEFAULT '';
 
 -- 单配置的重试覆盖（见 docs/LLM重试设计.md）。三组各自一对「次数 + 固定间隔」，
 -- 语义统一：次数 0=沿用全局默认、-1=关闭该层重试、>0=用该值；间隔 0=沿用该层的
@@ -546,6 +551,10 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queued BOOLEAN NOT NULL DEFAULT false
 -- 给 agent 开放 add_task_scope/list_untested_assets;false=全部关闭(见 task_scope.go)。
 -- 存量任务默认 true 保持原行为;company 关联(task_scope kind=company)不受此开关影响。
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS coverage_enabled BOOLEAN NOT NULL DEFAULT true;
+-- copy_of: the task this one was copied from ("rerun with another model"). Plain id, no
+-- foreign key, so deleting the original keeps the copy; NULL = not a copy.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS copy_of BIGINT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
 -- queued_at makes admission FIFO reflect the actual enqueue order rather than the
 -- task creation order. queue_mode distinguishes first bootstrap from resuming an
 -- exploration that already owns goals/history.

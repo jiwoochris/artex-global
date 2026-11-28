@@ -16,6 +16,9 @@ interface TablePaginationProps {
   onPageChange: (p: number) => void;
   onPageSizeChange: (s: number) => void;
   pageSizeOptions?: number[];
+  // Infinite-scroll mode: rows 1..shown are on screen and more load on scroll, so the
+  // footer shows that range plus a hint instead of page buttons. pageSize is the batch size.
+  infiniteShown?: number;
 }
 
 // pageWindows returns the sequence of page numbers / ellipsis to render.
@@ -38,12 +41,14 @@ export function TablePagination({
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50],
+  infiniteShown,
 }: TablePaginationProps) {
   const t = useTranslations("pagination");
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
-  const from = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const to = Math.min(safePage * pageSize, total);
+  const infinite = infiniteShown !== undefined;
+  const from = total === 0 ? 0 : infinite ? 1 : (safePage - 1) * pageSize + 1;
+  const to = infinite ? Math.min(infiniteShown, total) : Math.min(safePage * pageSize, total);
   const onPageChangeRef = useRef(onPageChange);
   onPageChangeRef.current = onPageChange;
 
@@ -72,9 +77,10 @@ export function TablePagination({
         ) : (
           <span>{t("empty")}</span>
         )}
+        {infinite && total > 0 && <span>· {to < total ? t("scrollForMore") : t("allLoaded")}</span>}
       </div>
 
-      {totalPages > 1 && (
+      {!infinite && totalPages > 1 && (
         <Pagination className="mx-0 w-auto justify-end">
           <PaginationContent>
             <PaginationItem>

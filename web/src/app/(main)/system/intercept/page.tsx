@@ -6,6 +6,7 @@ import { BotIcon, ListFilterIcon, PencilIcon, PlusIcon, ShieldAlertIcon, Trash2I
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { useLLMSourceLabel } from "@/components/llm-source-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -156,6 +157,7 @@ const defaultJudge = (): JudgeConfig => ({
 
 function JudgeCard() {
   const t = useTranslations("interceptPage");
+  const sourceLabel = useLLMSourceLabel();
   const [cfg, setCfg] = React.useState<JudgeConfig>(defaultJudge());
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -328,7 +330,7 @@ function JudgeCard() {
                       <SelectItem value={FOLLOW_ACTIVE}>{t("judge.followActive")}</SelectItem>
                       {profiles.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
-                          {p.name}({p.model})
+                          {p.name}({p.model}) · {sourceLabel(p)}
                         </SelectItem>
                       ))}
                     </SelectContent>

@@ -7,6 +7,7 @@ import {
   FlaskConicalIcon,
   KeyboardIcon,
   LanguagesIcon,
+  ListIcon,
   RadioTowerIcon,
   SearchIcon,
   ShieldAlertIcon,
@@ -24,6 +25,7 @@ import { LOCALE_LABELS, LOCALES, type Locale } from "@/i18n/config";
 import { setActiveLocale, useActiveLocale } from "@/i18n/locale-store";
 import { api } from "@/lib/api";
 import { type ChatSendMode, setChatSendMode, useChatSendMode, useChatSendModeOptions } from "@/lib/chat-send-mode";
+import { setListInfiniteScroll, useListInfiniteScroll } from "@/lib/list-scroll";
 import type { Settings } from "@/lib/types";
 
 import { UpdateCard } from "./_components/update-card";
@@ -63,6 +65,7 @@ export default function SystemSettingsPage() {
   // 纯前端偏好：不走 /api/settings，直接读写 localStorage。
   const sendMode = useChatSendMode();
   const sendModeOptions = useChatSendModeOptions();
+  const tasksInfiniteScroll = useListInfiniteScroll();
   // 표시 언어도 순수 프런트엔드 환경설정이라 /api/settings 를 거치지 않고 쿠키·localStorage 로만 둔다.
   const activeLocale = useActiveLocale();
 
@@ -701,6 +704,26 @@ export default function SystemSettingsPage() {
                 ))}
               </SelectContent>
             </Select>
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ListIcon className="size-4" />
+              {t("taskListScroll.title")}
+            </CardTitle>
+            <CardDescription>{t.rich("taskListScroll.desc", richTags)}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="tasks-infinite-scroll" className="text-sm font-normal text-muted-foreground">
+              {tasksInfiniteScroll ? t("taskListScroll.on") : t("taskListScroll.off")}
+            </Label>
+            <Switch
+              id="tasks-infinite-scroll"
+              checked={tasksInfiniteScroll}
+              onCheckedChange={(checked) => setListInfiniteScroll(checked === true)}
+            />
           </CardContent>
         </Card>
       </div>

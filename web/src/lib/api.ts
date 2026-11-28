@@ -19,6 +19,7 @@ import type {
   Audit,
   BatchCategoryItem,
   BatchControlItem,
+  CacheCheckResult,
   ChatAttachment,
   CommandRecord,
   Company,
@@ -69,6 +70,7 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  OpenRouterEndpoint,
   PromptVar,
   PromptVersion,
   SessionTokenUsage,
@@ -278,6 +280,7 @@ export const api = {
     planHeartbeatSeconds?: number;
     coverageEnabled?: boolean;
     interceptRules?: AssetInterceptRuleInput[];
+    copyOfTaskId?: string; // marks the new task as a copy of this task
   }) =>
     post<Task>("/tasks", {
       name: input.name ?? "",
@@ -292,11 +295,17 @@ export const api = {
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = 后端归一到默认 600(10min)
       coverage_enabled: input.coverageEnabled ?? true, // 默认开;false=关闭资产覆盖度功能
       intercept_rules: input.interceptRules ?? [], // 任务级资产拦截规则
+      ...(input.copyOfTaskId ? { copy_of_task_id: input.copyOfTaskId } : {}),
     }),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),
+  // Manual queue priority: higher = admitted sooner among queued tasks.
+  setTaskPriority: (id: string, priority: number) =>
+    post<{ ok: boolean; priority: number }>(`/tasks/${id}/priority`, { priority }),
+  // Reorder the queue: ids top-to-bottom become descending priorities (first = highest).
+  reorderQueue: (ids: string[]) => post<{ ok: boolean; count: number }>("/tasks/queue-order", { ids }),
   createTaskCategory: (name: string) => post<TaskCategory>("/task-categories", { name }),
   renameTaskCategory: (id: number, name: string) => patch<TaskCategory>(`/task-categories/${id}`, { name }),
   deleteTaskCategory: (id: number) => del<{ deleted: number }>(`/task-categories/${id}`),
@@ -317,6 +326,11 @@ export const api = {
     input: Partial<Pick<TaskTemplate, "name" | "description" | "goal" | "category_id" | "intercept_rules">>,
   ) => patch<TaskTemplate>(`/task-templates/${id}`, input),
   deleteTaskTemplate: (id: number) => del<{ deleted: number }>(`/task-templates/${id}`),
+  // Switch to one model and run again from where it stopped (newer backends only).
+  continueTask: (id: string, llmProfileId: number) =>
+    post<{ id: string; outcome: "switched" | "resumed" | "revived" }>(`/tasks/${id}/continue`, {
+      llm_profile_id: llmProfileId,
+    }),
   updateTaskLLMProfiles: (id: string, llmProfileIds: number[], activeLLMProfileId?: number) =>
     put<{
       id: string;
@@ -958,6 +972,7 @@ export const api = {
     profile_id?: number,
     streaming = true, // 用该配置真实的收发模式来测，别让"流式能通、非流式不通"漏到会话里
     session_header_key = "", // 非空=测试请求也带该自定义会话头（值为一次性 session id）
+    provider_routing = "", // OpenRouter provider routing to test with; "" + profile_id = the saved one
   ) =>
     // reply = 模型实际回复(已截断);一个字都不回的配置后端直接判失败
     post<{ ok: boolean; error?: string; latency_ms?: number; model?: string; reply?: string }>("/llm/test", {
@@ -971,6 +986,7 @@ export const api = {
       profile_id,
       streaming,
       session_header_key,
+      provider_routing,
     }),
   llmProfiles: () => get<{ profiles: LLMProfile[] }>("/llm/profiles").then((r) => arr(r.profiles)),
   saveLLMProfile: (p: {
@@ -992,9 +1008,28 @@ export const api = {
     max_tokens?: number; // 单次回复输出上限；0=不发送，由服务端默认值决定
     max_tokens_field?: string; // ""=max_tokens(默认) | "max_completion_tokens"（仅 openai 格式）
     session_header_key?: string; // 非空=每次请求带该 HTTP 头，头值=当前会话 session id；""=不发送
+    provider_routing?: string; // OpenRouter "provider" object as JSON text; "" = default routing
     retry?: LLMRetryOverride; // 本配置的重试覆盖；各项留 0 = 跟随全局重试策略
   }) => post<{ id: number }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
+  // Send the same long prompt twice through a profile and report prompt-cache hits.
+  cacheCheck: (id: string) => post<CacheCheckResult>(`/llm/profiles/${id}/cache-check`),
+  // Change only a profile's OpenRouter provider routing ("" = OpenRouter default routing).
+  setProviderRouting: (id: string, routing: string) =>
+    put<{ id: number; provider_routing: string }>(`/llm/profiles/${id}/provider-routing`, {
+      provider_routing: routing,
+    }),
+  // Providers serving an OpenRouter model, fetched live from OpenRouter by the backend.
+  openRouterEndpoints: (model: string) =>
+    get<{ model: string; endpoints: OpenRouterEndpoint[] }>(
+      `/llm/openrouter/endpoints?model=${encodeURIComponent(model)}`,
+    ).then((r) => arr(r.endpoints)),
+  // Per-provider (host) cap on simultaneous in-flight LLM requests, shared by all
+  // profiles on that host. Map key = new URL(base_url).host.
+  providerConcurrency: () =>
+    get<{ limits: Record<string, number> }>("/llm/provider-concurrency").then((r) => r.limits ?? {}),
+  setProviderConcurrency: (limits: Record<string, number>) =>
+    put<{ limits: Record<string, number> }>("/llm/provider-concurrency", { limits }).then((r) => r.limits ?? {}),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),
   // 轮询链的实际顺序 + 各配置的熔断状态。
   llmPool: () => get<LLMPoolStatus>("/llm/pool"),

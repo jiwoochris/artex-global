@@ -5,6 +5,7 @@ import * as React from "react";
 import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { LLMSourceBadge } from "@/components/llm-source-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -128,6 +129,7 @@ export function TaskLLMProfileChain({
                         {profile?.name ?? t("profileRef", { id })}
                         {profile?.is_default ? t("activeSuffix") : ""}
                       </span>
+                      {profile && <LLMSourceBadge profile={profile} />}
                     </span>
                     {profile && <span className="truncate text-muted-foreground text-xs">{profile.model}</span>}
                   </div>
@@ -151,7 +153,10 @@ export function TaskLLMProfileChain({
               >
                 <span className="w-5 shrink-0 text-center text-muted-foreground text-xs tabular-nums">{index + 1}</span>
                 <div className="min-w-0 sm:flex-1">
-                  <p className="truncate font-medium text-sm">{profile?.name ?? t("profileRef", { id })}</p>
+                  <p className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate font-medium text-sm">{profile?.name ?? t("profileRef", { id })}</span>
+                    {profile && <LLMSourceBadge profile={profile} />}
+                  </p>
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="truncate text-muted-foreground text-xs">{profile?.model ?? t("unavailable")}</p>
                   </div>

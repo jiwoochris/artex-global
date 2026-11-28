@@ -298,38 +298,7 @@ func (s *Server) reconcileConcurrency() {
 		}
 	}
 
-	type queuedTask struct {
-		task      *Task
-		lifecycle taskLifecycleState
-	}
-	queued := []queuedTask{}
-	for _, task := range s.m.List() {
-		lifecycle := task.lifecycleSnapshot()
-		if lifecycle.Queued && !isTerminalStatus(lifecycle.Status) {
-			queued = append(queued, queuedTask{task: task, lifecycle: lifecycle})
-		}
-	}
-	sort.SliceStable(queued, func(i, j int) bool {
-		left, right := queued[i].lifecycle.QueuedAt, queued[j].lifecycle.QueuedAt
-		if left == 0 {
-			left = queued[i].task.CreatedAt * int64(1e9)
-		}
-		if right == 0 {
-			right = queued[j].task.CreatedAt * int64(1e9)
-		}
-		if left != right {
-			return left < right
-		}
-		// Old rows may not have queued_at and task creation timestamps are only
-		// kept to second precision in memory. Task ids are monotonic, providing a
-		// deterministic oldest-first fallback for those ties.
-		leftID, leftErr := strconv.ParseInt(queued[i].task.ID, 10, 64)
-		rightID, rightErr := strconv.ParseInt(queued[j].task.ID, 10, 64)
-		if leftErr == nil && rightErr == nil {
-			return leftID < rightID
-		}
-		return queued[i].task.ID < queued[j].task.ID
-	})
+	queued := orderQueuedTasks(s.m.List())
 	slots := len(queued)
 	if enabled {
 		slots = limit - s.runningTaskCount("")
@@ -426,4 +395,51 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 		}
 	}
 	return specs
+}
+
+// queuedTask pairs a queued task with the lifecycle snapshot it was ordered by.
+type queuedTask struct {
+	task      *Task
+	lifecycle taskLifecycleState
+}
+
+// orderQueuedTasks returns the queued, non-terminal tasks of list in admission order
+// (FIFO by queued_at, falling back to creation time, then numeric id). Concurrency
+// reconciliation admits in this order and the task list reports it as queue_position,
+// so both always agree.
+func orderQueuedTasks(list []*Task) []queuedTask {
+	queued := []queuedTask{}
+	for _, task := range list {
+		lifecycle := task.lifecycleSnapshot()
+		if lifecycle.Queued && !isTerminalStatus(lifecycle.Status) {
+			queued = append(queued, queuedTask{task: task, lifecycle: lifecycle})
+		}
+	}
+	sort.SliceStable(queued, func(i, j int) bool {
+		// Manual priority wins: higher priority is admitted first. Ties fall back to
+		// FIFO (queued_at, creation time, id).
+		if pi, pj := queued[i].lifecycle.Priority, queued[j].lifecycle.Priority; pi != pj {
+			return pi > pj
+		}
+		left, right := queued[i].lifecycle.QueuedAt, queued[j].lifecycle.QueuedAt
+		if left == 0 {
+			left = queued[i].task.CreatedAt * int64(1e9)
+		}
+		if right == 0 {
+			right = queued[j].task.CreatedAt * int64(1e9)
+		}
+		if left != right {
+			return left < right
+		}
+		// Old rows may not have queued_at and task creation timestamps are only
+		// kept to second precision in memory. Task ids are monotonic, providing a
+		// deterministic oldest-first fallback for those ties.
+		leftID, leftErr := strconv.ParseInt(queued[i].task.ID, 10, 64)
+		rightID, rightErr := strconv.ParseInt(queued[j].task.ID, 10, 64)
+		if leftErr == nil && rightErr == nil {
+			return leftID < rightID
+		}
+		return queued[i].task.ID < queued[j].task.ID
+	})
+	return queued
 }

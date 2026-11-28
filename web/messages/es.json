@@ -1272,7 +1272,9 @@
     "range": "{from}–{to} de {total}",
     "empty": "0 en total",
     "prev": "Página anterior",
-    "next": "Página siguiente"
+    "next": "Página siguiente",
+    "scrollForMore": "desplázate hacia abajo para cargar más",
+    "allLoaded": "todo cargado"
   },
   "findings": {
     "title": "Vulnerabilidades",
@@ -2430,7 +2432,15 @@
       "runningWorker": "Workers en ejecución",
       "created": "Creado",
       "duration": "Duración",
-      "actions": "Acciones"
+      "actions": "Acciones",
+      "model": "Modelo",
+      "findingsShort": "C/H/M/L",
+      "goalProgressShort": "Objetivos",
+      "runningWorkerShort": "W",
+      "tokensTitle": "Tokens utilizados: entrada + salida + lectura de caché",
+      "priority": "Prioridad",
+      "priorityShort": "Pri",
+      "priorityTitle": "Prioridad de cola manual — verde = más importante"
     },
     "delete": {
       "detailAssets": "{n} activos eliminados",
@@ -2475,7 +2485,15 @@
       "resumeTask": "Reanudar tarea",
       "pauseTask": "Pausar tarea",
       "controlDisabled": "No se puede pausar ni reanudar en este estado",
-      "archiveAria": "Archivar tarea #{id}"
+      "archiveAria": "Archivar tarea #{id}",
+      "modelDefault": "Predeterminado",
+      "openFindings": {
+        "critical": "Abrir los hallazgos críticos de esta tarea",
+        "high": "Abrir los hallazgos altos de esta tarea",
+        "medium": "Abrir los hallazgos medios de esta tarea",
+        "low": "Abrir los hallazgos bajos de esta tarea"
+      },
+      "queuePosition": "Posición {position} en la cola"
     },
     "archiveBlock": {
       "queued": "Las tareas en cola deben pausarse primero",
@@ -2738,7 +2756,44 @@
       "validateSourceLimit": "Puede vincular hasta {max} tareas de origen",
       "createdToast": "Tarea creada",
       "createFailed": "Error al crear: {msg}"
-    }
+    },
+    "contextMenu": {
+      "openNewTab": "Abrir en una pestaña nueva",
+      "switchModel": "Cambiar modelo",
+      "changeCategory": "Mover a categoría",
+      "copyId": "Copiar ID de tarea",
+      "copyName": "Copiar nombre de tarea",
+      "copiedId": "ID de tarea #{id} copiado",
+      "copiedName": "Nombre de tarea copiado",
+      "modelUpdated": "Modelo de la tarea #{id} establecido en {model}",
+      "modelFailed": "No se pudo cambiar el modelo: {msg}",
+      "categoryUpdated": "Tarea #{id} movida a {target}",
+      "categoryFailed": "No se pudo mover la categoría: {msg}",
+      "archive": "Archivar tarea",
+      "delete": "Eliminar tarea",
+      "noProfiles": "No hay perfiles de LLM configurados",
+      "bulkPin": "Fijar {count} tareas",
+      "bulkUnpin": "Desfijar {count} tareas",
+      "bulkPinDone": "Fijación actualizada en {count} tareas",
+      "bulkModelUpdated": "{count} tareas configuradas como {model}",
+      "bulkCopyIds": "Copiar {count} IDs de tarea",
+      "bulkCopiedIds": "Se copiaron {count} IDs de tarea",
+      "bulkFailed": "Fallaron {count} tareas: {items}"
+    },
+    "selectedFirst": "Seleccionadas arriba",
+    "scrollLeft": "Desplazar la tabla a la izquierda",
+    "scrollRight": "Desplazar la tabla a la derecha",
+    "resizeColumn": "Arrastra para cambiar el ancho de la columna; haz doble clic para restablecerlo",
+    "resetColumnWidths": "Restablecer anchos de columna",
+    "resetColumnOrder": "Restablecer orden de columnas",
+    "priority": {
+      "edit": "Fijar prioridad",
+      "moveUp": "Subir en la cola",
+      "moveDown": "Bajar en la cola",
+      "setFailed": "Error al actualizar la prioridad: {msg}"
+    },
+    "sortByPriority": "Por importancia",
+    "sortByPriorityTitle": "Ordenar por prioridad (más importante primero)"
   },
   "chatSendMode": {
     "option": {
@@ -3230,6 +3285,12 @@
       "title": "Idioma de la interfaz",
       "desc": "El idioma del texto en pantalla y de los informes, resúmenes y respuestas de chat que escriben los agentes. Se aplica de inmediato, sin necesidad de guardar. El idioma de la pantalla se guarda solo en este navegador, por lo que deberá elegirlo de nuevo si cambia de navegador o borra los datos del sitio. El idioma de salida de los agentes se guarda en el servidor y se aplica desde cualquier navegador.",
       "label": "Idioma"
+    },
+    "taskListScroll": {
+      "title": "Desplazamiento de las listas",
+      "desc": "Cuando está activado, las listas de tareas y vulnerabilidades cargan más filas automáticamente a medida que te desplazas hacia abajo; cuando está desactivado, vuelven a las páginas numeradas.<br></br>Esta preferencia se <b>guarda solo en este navegador</b> y no se sincroniza con tu cuenta.",
+      "on": "Desplazamiento infinito",
+      "off": "Páginas numeradas"
     }
   },
   "llmPage": {
@@ -3240,7 +3301,8 @@
       "new": "Nuevo",
       "tab": {
         "profiles": "Perfiles de modelo",
-        "retry": "Reintentos y backoff"
+        "retry": "Reintentos y backoff",
+        "concurrency": "Concurrencia"
       },
       "empty": "Aún no hay perfiles de modelo. Agregue el primero con «Nuevo» en la parte superior derecha.",
       "toast": {
@@ -3249,7 +3311,10 @@
         "cannotDeleteActive": "No se puede eliminar el perfil activo",
         "deleted": "Eliminado: {name}",
         "deleteFailed": "Error al eliminar: {msg}"
-      }
+      },
+      "searchPlaceholder": "Buscar nombre, modelo, proveedor o URL",
+      "searchCount": "{shown}/{total}",
+      "searchEmpty": "Ningún perfil coincide con la búsqueda."
     },
     "card": {
       "proxy": "Proxy {proxy}",
@@ -3488,6 +3553,16 @@
         "saved": "Guardado. Se aplica de inmediato (una llamada ya en curso sigue usando los valores anteriores)",
         "saveFailed": "Error al guardar: {msg}"
       }
+    },
+    "concurrency": {
+      "hint": "Limita cuántas solicitudes se ejecutan a la vez por proveedor. El límite es por host y lo comparten todos los perfiles de ese host (p. ej. todos los perfiles de api.z.ai). Vacío = sin límite.",
+      "empty": "Aún no hay proveedores. Primero añade un perfil LLM.",
+      "profileCount": "{count} perfiles",
+      "unlimited": "∞",
+      "save": "Guardar",
+      "saved": "Límites de concurrencia guardados",
+      "saveFailed": "Error al guardar: {msg}",
+      "unlimitedNote": "0 o vacío = sin límite"
     }
   },
   "notifyPage": {
@@ -3854,5 +3929,104 @@
     "evidence": "Evidencias",
     "rootCause": "Análisis de causa raíz",
     "remediation": "Recomendaciones de corrección"
+  },
+  "taskRerun": {
+    "menuTrigger": "Reejecutar",
+    "copyAction": "Reejecutar con otro modelo",
+    "continueAction": "Continuar con otro modelo",
+    "copyTitle": "Reejecutar la tarea #{id} con otro modelo",
+    "copyDesc": "Crea una tarea nueva con la misma descripción, objetivo, categoría, tareas de origen, empresas y reglas de interceptación, y la ejecuta con el modelo que elijas. El nombre del modelo se añade al final de su nombre. La tarea original no cambia.",
+    "continueTitle": "Continuar la tarea #{id} con otro modelo",
+    "continueDesc": "Cambia esta tarea al modelo que elijas y continúa desde donde se detuvo: una tarea en ejecución lo usará a partir del siguiente paso, una tarea pausada se reanudará y una tarea finalizada se activará para que el planificador vuelva a comprobar sus objetivos con el nuevo modelo.",
+    "modelLabel": "Modelo",
+    "modelPlaceholder": "Selecciona un modelo",
+    "currentModel": "actual",
+    "newName": "Nombre de la nueva tarea",
+    "cancel": "Cancelar",
+    "confirmCopy": "Crear e iniciar",
+    "confirmContinue": "Cambiar y continuar",
+    "copied": "Tarea #{id} creada con {model}",
+    "open": "Abrir",
+    "copyFailed": "No se pudo crear la copia: {msg}",
+    "continued": "La tarea #{id} continúa con {model}",
+    "switchedOnly": "La tarea #{id} cambió a {model}, pero no tenía ningún objetivo para reactivarla",
+    "continueFailed": "No se pudo continuar: {msg}",
+    "bulkCopyTitle": "Reejecutar {count} tareas con otro modelo",
+    "bulkContinueTitle": "Continuar {count} tareas con otro modelo",
+    "bulkCopyDesc": "Crea una tarea nueva por cada tarea seleccionada, con la misma definición de prueba y el modelo que elijas. Al nombre de cada tarea se le añade el nombre del modelo. Las tareas nuevas esperan en la cola si se alcanza el límite de concurrencia.",
+    "bulkContinueDesc": "Cambia las tareas seleccionadas al modelo que elijas. Lo que ocurre después depende del estado de cada tarea, que se muestra por grupo a continuación. Desmarca un grupo para excluirlo.",
+    "group": {
+      "active": "{count} en ejecución o en cola",
+      "paused": "{count} en pausa",
+      "finished": "{count} finalizadas (completadas, fallidas o con tiempo de espera agotado)",
+      "created": "{count} aún no iniciadas"
+    },
+    "groupEffect": {
+      "copy": "Se inicia una copia nueva de cada tarea; las originales no cambian.",
+      "active": "Usa el nuevo modelo a partir del siguiente paso.",
+      "paused": "Cambia el modelo y reanuda la tarea.",
+      "finished": "Cambia el modelo y reactiva la tarea para que el planificador vuelva a comprobar sus objetivos; esto vuelve a consumir tokens.",
+      "created": "Cambia el modelo; la tarea se inicia con él."
+    },
+    "bulkConfirmCopy": "Crear {count} tareas",
+    "bulkConfirmContinue": "Continuar {count} tareas",
+    "bulkProgress": "{done}/{total}…",
+    "bulkCopied": "Se crearon {count} tareas nuevas con {model}",
+    "bulkContinued": "{count} tareas continúan con {model}",
+    "bulkFailed": "Fallaron {count} tareas: {items}",
+    "startNow": "Empezar de inmediato",
+    "startNowOn": "Se ejecuta con el nuevo modelo en cuanto confirmes.",
+    "startNowOffCopy": "Las copias se crean pausadas; inícialas más tarde desde la lista.",
+    "startNowOffContinue": "Solo se cambia el modelo; las tareas no se reanudan ni se activan.",
+    "copyBadge": "Copia de #{id}",
+    "copyBadgeTitle": "Copiado de la tarea #{id}: {name}"
+  },
+  "llmSource": {
+    "api": "API",
+    "local": "Local",
+    "apiHint": "API de Venice directa con una clave de API: facturación por uso, por token."
+  },
+  "openRouter": {
+    "title": "Proveedores de OpenRouter",
+    "hint": "Elige qué proveedores sirven este modelo, en orden de prioridad. La lista se obtiene en vivo de OpenRouter. Si no eliges ninguno, OpenRouter selecciona automáticamente.",
+    "reload": "Recargar proveedores",
+    "loadFailed": "No se pudieron cargar los proveedores: {error}",
+    "needModel": "Introduce un ID de modelo de OpenRouter como author/model para ver sus proveedores.",
+    "notListed": "ya no aparece en OpenRouter",
+    "none": "OpenRouter no incluye ningún proveedor para este modelo.",
+    "priceTitle": "Precio de entrada / salida por millón de tokens",
+    "mode": {
+      "prefer": "Preferir estos, en este orden",
+      "only": "Usar solo estos"
+    },
+    "allowFallbacks": "Recurrir a otros proveedores",
+    "sort": {
+      "none": "Sin ordenar",
+      "price": "Más baratos primero",
+      "throughput": "Mayor rendimiento primero",
+      "latency": "Menor latencia primero"
+    },
+    "auto": "Automático (enrutamiento de OpenRouter)",
+    "cardLabel": "Proveedor:",
+    "summary": {
+      "only": "solo",
+      "noFallback": "sin alternativa"
+    },
+    "loading": "Cargando proveedores…",
+    "saved": "Proveedor actualizado para {name}",
+    "saveFailed": "No se pudo actualizar el proveedor: {msg}",
+    "cacheCheck": {
+      "button": "Comprobar la caché del prompt",
+      "title": "Envía dos veces el mismo prompt largo y mide qué parte de la segunda llamada se lee de la caché del prompt. Consume unos miles de tokens de entrada.",
+      "hit": "Acierto de caché: el {pct}% de la llamada repetida provino de la caché ({provider})",
+      "miss": "Sin acierto de caché: la llamada repetida no se atendió desde la caché ({provider})",
+      "failed": "Error al comprobar la caché: {error}",
+      "usageLabel": "Caché {pct}%",
+      "usageTitle": "Uso real: {cached} de los {input} tokens de entrada se leyeron desde la caché del prompt en {calls} llamadas.",
+      "checkLabel": "Caché {pct}% (comprobación)",
+      "noHitLabel": "Sin acierto de caché (comprobación)",
+      "failedLabel": "Error al comprobar la caché",
+      "checkTitle": "Última comprobación de caché ({when}, {provider}): la llamada repetida leyó {cached} de los {prompt} tokens del prompt desde la caché."
+    }
   }
 }

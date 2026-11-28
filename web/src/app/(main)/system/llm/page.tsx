@@ -3,12 +3,16 @@
 import * as React from "react";
 
 import {
+  CheckIcon,
+  ChevronDownIcon,
+  DatabaseZapIcon,
   Loader2Icon,
   PlugZapIcon,
   PlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
+  SearchIcon,
   StarIcon,
   Trash2Icon,
   ZapIcon,
@@ -16,19 +20,42 @@ import {
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { LLMSourceBadge, useLLMSourceLabel } from "@/components/llm-source-badge";
+import {
+  OpenRouterProviderPicker,
+  routingSummary,
+  useOpenRouterEndpoints,
+} from "@/components/openrouter-provider-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride } from "@/lib/types";
+import { llmSourceOf } from "@/lib/llm-source";
+import { buildRouting, EMPTY_ROUTING, parseRouting, pricePerMillion } from "@/lib/openrouter-routing";
+import type {
+  CacheCheckResult,
+  LLMPoolMember,
+  LLMPoolStatus,
+  LLMProfile,
+  LLMRetryOverride,
+  ProfileUsage,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
@@ -277,6 +304,7 @@ function ProfileSheet({
   const [maxTokens, setMaxTokens] = React.useState("0"); // 单次回复输出上限;0=不发送
   const [maxTokensField, setMaxTokensField] = React.useState(NONE); // 上限用哪个字段名;NONE=max_tokens
   const [sessionHeaderKey, setSessionHeaderKey] = React.useState(""); // 自定义会话头名;空=不发送
+  const [providerRouting, setProviderRouting] = React.useState(""); // OpenRouter provider 路由 JSON;空=默认
   const [retry, setRetry] = React.useState<LLMRetryOverride>(ZERO_OVERRIDE); // 本配置的重试覆盖;全 0=跟随全局
   const [testing, setTesting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -323,6 +351,7 @@ function ProfileSheet({
     setMaxTokens(String(profile?.max_tokens ?? 0));
     setMaxTokensField(fromStore(profile?.max_tokens_field));
     setSessionHeaderKey(profile?.session_header_key ?? "");
+    setProviderRouting(profile?.provider_routing ?? "");
     setRetry(profile?.retry ?? ZERO_OVERRIDE);
     setApiKey("");
     setKeyHint(profile?.api_key_hint ?? "");
@@ -331,6 +360,7 @@ function ProfileSheet({
   }, [open, profile]);
 
   const profileId = profile ? Number(profile.id) : undefined;
+  const isOpenRouter = llmSourceOf(baseUrl).kind === "openrouter";
 
   async function loadModels() {
     if (loadingModels) return;
@@ -369,6 +399,7 @@ function ProfileSheet({
         profileId,
         streaming,
         sessionHeaderKey.trim(),
+        isOpenRouter ? providerRouting : "",
       );
       // 回复内容一并展示：看得见模型确实说了话，才算和会话里跑通是一回事。
       if (r.ok)
@@ -412,6 +443,8 @@ function ProfileSheet({
         // 后端也会再做一次同样的归一化，这里只是别让 UI 送出自相矛盾的值。
         max_tokens_field: format === "openai" ? toStore(maxTokensField) : "",
         session_header_key: sessionHeaderKey.trim(),
+        // Provider routing only means something on openrouter.ai; other URLs clear it.
+        provider_routing: isOpenRouter ? providerRouting : "",
         retry,
       });
       if (isNew) toast.success(t("profile.toast.created", { name: name.trim() }));
@@ -552,6 +585,10 @@ function ProfileSheet({
               {t.rich("profile.sessionHeader.hint", { b: (c) => <b>{c}</b> })}
             </p>
           </div>
+
+          {isOpenRouter && (
+            <OpenRouterProviderPicker model={model} value={providerRouting} onChange={setProviderRouting} />
+          )}
 
           <div className="grid gap-2">
             <Label htmlFor="p-api-key">API Key</Label>
@@ -722,15 +759,190 @@ function ProfileSheet({
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ProviderQuickPick shows an OpenRouter profile's provider routing on its card and pins
+// it to one provider (or back to OpenRouter's automatic routing) without opening the
+// editor. Finer control (order, fallbacks, sort) is in the editor.
+function ProviderQuickPick({ profile, onChanged }: { profile: LLMProfile; onChanged: () => void }) {
+  const t = useTranslations("openRouter");
+  const [open, setOpen] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const { endpoints, loading, error } = useOpenRouterEndpoints(profile.model, open);
+  const nameOf = (tag: string) => endpoints.find((e) => e.tag === tag)?.provider_name ?? tag;
+  const summary = routingSummary(profile.provider_routing, nameOf, {
+    auto: t("auto"),
+    only: t("summary.only"),
+    noFallback: t("summary.noFallback"),
+  });
+  const pinned = parseRouting(profile.provider_routing);
+  const [checking, setChecking] = React.useState(false);
+
+  async function runCacheCheck() {
+    setChecking(true);
+    try {
+      const r = await api.cacheCheck(profile.id);
+      if (!r.ok) toast.error(t("cacheCheck.failed", { error: r.error ?? "" }));
+      else if (r.cached) toast.success(t("cacheCheck.hit", { pct: r.hit_pct, provider: r.provider || "—" }));
+      else toast.warning(t("cacheCheck.miss", { provider: r.provider || "—" }));
+      onChanged();
+    } catch (e) {
+      toast.error(t("cacheCheck.failed", { error: (e as Error).message }));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function apply(routing: string) {
+    setSaving(true);
+    try {
+      await api.setProviderRouting(profile.id, routing);
+      toast.success(t("saved", { name: profile.name }));
+      onChanged();
+    } catch (e) {
+      toast.error(t("saveFailed", { msg: (e as Error).message }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: only stops the card's own click/keys from opening the editor.
+    <div
+      className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <span className="text-muted-foreground shrink-0">{t("cardLabel")}</span>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" className="h-6 min-w-0 max-w-full gap-1 px-2 text-xs" disabled={saving}>
+            <span className="truncate">{summary}</span>
+            {saving ? <Spinner /> : <ChevronDownIcon className="size-3 shrink-0" />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-80 w-96 overflow-y-auto">
+          <DropdownMenuItem onSelect={() => void apply("")}>
+            <span className="flex-1">{t("auto")}</span>
+            {pinned.providers.length === 0 && <CheckIcon className="text-primary size-3.5" />}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {loading && (
+            <DropdownMenuItem disabled>
+              <Spinner /> {t("loading")}
+            </DropdownMenuItem>
+          )}
+          {error && <DropdownMenuItem disabled>{t("loadFailed", { error })}</DropdownMenuItem>}
+          {endpoints.map((e) => {
+            const only = pinned.mode === "only" && pinned.providers.length === 1 && pinned.providers[0] === e.tag;
+            return (
+              <DropdownMenuItem
+                key={e.tag}
+                onSelect={() => void apply(buildRouting({ ...EMPTY_ROUTING, providers: [e.tag], mode: "only" }))}
+                className="gap-2"
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {e.provider_name} <span className="text-muted-foreground font-mono text-[11px]">{e.tag}</span>
+                </span>
+                <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                  {pricePerMillion(e.prompt_price)} / {pricePerMillion(e.completion_price)}
+                </span>
+                {only && <CheckIcon className="text-primary size-3.5 shrink-0" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-6 shrink-0 gap-1 px-2 text-xs"
+        disabled={checking}
+        onClick={() => void runCacheCheck()}
+        title={t("cacheCheck.title")}
+      >
+        {checking ? <Spinner /> : <DatabaseZapIcon className="size-3.5" />}
+        {t("cacheCheck.button")}
+      </Button>
+    </div>
+  );
+}
+
+function parseCacheCheck(raw?: string): CacheCheckResult | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as CacheCheckResult;
+  } catch {
+    return null;
+  }
+}
+
+// CacheHitBadge shows how much of a profile's input was read from the prompt cache:
+// from real usage when the profile has run, otherwise from its last cache check.
+function CacheHitBadge({ usage, check: rawCheck }: { usage?: ProfileUsage; check?: string }) {
+  const t = useTranslations("openRouter.cacheCheck");
+  const check = parseCacheCheck(rawCheck);
+  const tone = (pct: number) => {
+    if (pct >= 50) return "border-emerald-500/50 text-emerald-600 dark:text-emerald-400";
+    if (pct > 0) return "border-amber-500/50 text-amber-600 dark:text-amber-400";
+    return "border-muted-foreground/40 text-muted-foreground";
+  };
+  if (usage && usage.input_tokens > 0) {
+    const pct = Math.round((usage.cache_read_tokens / usage.input_tokens) * 100);
+    return (
+      <Badge
+        variant="outline"
+        className={cn("h-5 gap-1 px-1.5 text-[11px] font-normal", tone(pct))}
+        title={t("usageTitle", {
+          cached: usage.cache_read_tokens.toLocaleString(),
+          input: usage.input_tokens.toLocaleString(),
+          calls: usage.calls.toLocaleString(),
+        })}
+      >
+        <DatabaseZapIcon className="size-3" />
+        {t("usageLabel", { pct })}
+      </Badge>
+    );
+  }
+  if (!check) return null;
+  if (!check.ok) {
+    return (
+      <Badge variant="outline" className={cn("h-5 gap-1 px-1.5 text-[11px] font-normal", tone(0))} title={check.error}>
+        <DatabaseZapIcon className="size-3" />
+        {t("failedLabel")}
+      </Badge>
+    );
+  }
+  const second = check.calls[1];
+  return (
+    <Badge
+      variant="outline"
+      className={cn("h-5 gap-1 px-1.5 text-[11px] font-normal", tone(check.hit_pct))}
+      title={t("checkTitle", {
+        cached: second?.cached_tokens ?? 0,
+        prompt: second?.prompt_tokens ?? 0,
+        provider: check.provider || "—",
+        when: new Date(check.checked_at).toLocaleString(),
+      })}
+    >
+      <DatabaseZapIcon className="size-3" />
+      {check.cached ? t("checkLabel", { pct: check.hit_pct }) : t("noHitLabel")}
+    </Badge>
+  );
+}
+
 export default function LLMPage() {
   const t = useTranslations("llmPage");
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
+  // Real usage per profile name (input includes cached tokens), for the cache-hit badge.
+  const [usageByName, setUsageByName] = React.useState<Map<string, ProfileUsage>>(() => new Map());
   const [pool, setPool] = React.useState<LLMPoolStatus | null>(null);
   const [poolOpen, setPoolOpen] = React.useState(false);
   // 抽屉的开关和内容分开存：关闭时 editing 保持不变，否则关闭动画期间标题会从
   // 「编辑 X」闪成「新建」。editing = null 表示新建。
   const [editOpen, setEditOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<LLMProfile | null>(null);
+  // Search over name, model, base URL and source (e.g. "venice api", "local", "openrouter").
+  const [search, setSearch] = React.useState("");
+  const sourceLabel = useLLMSourceLabel();
   const openEditor = React.useCallback((p: LLMProfile | null) => {
     setEditing(p);
     setEditOpen(true);
@@ -782,6 +994,12 @@ export default function LLMPage() {
     } catch {
       /* ignore */
     }
+    try {
+      const usage = await api.usageStats();
+      setUsageByName(new Map(usage.by_profile.map((u) => [u.profile_name, u])));
+    } catch {
+      /* the badge simply stays hidden */
+    }
     await loadPool();
   }, [loadPool]);
 
@@ -821,6 +1039,12 @@ export default function LLMPage() {
   }
 
   const poolOn = pool?.enabled ?? false;
+  const q = search.trim().toLowerCase();
+  const shownProfiles = q
+    ? profiles.filter((p) =>
+        [p.name, p.model, p.base_url ?? "", sourceLabel(p), p.format].some((v) => v.toLowerCase().includes(q)),
+      )
+    : profiles;
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
@@ -848,11 +1072,26 @@ export default function LLMPage() {
         <TabsList>
           <TabsTrigger value="profiles">{t("page.tab.profiles")}</TabsTrigger>
           <TabsTrigger value="retry">{t("page.tab.retry")}</TabsTrigger>
+          <TabsTrigger value="concurrency">{t("page.tab.concurrency")}</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profiles" className="mt-4">
+        <TabsContent value="profiles" className="mt-4 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full max-w-sm">
+              <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t("page.searchPlaceholder")}
+                className="pl-8"
+              />
+            </div>
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {t("page.searchCount", { shown: shownProfiles.length, total: profiles.length })}
+            </span>
+          </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {profiles.map((p) => {
+            {shownProfiles.map((p) => {
               const h = healthOf(p, health.get(p.id));
               return (
                 // biome-ignore lint/a11y/useSemanticElements: 卡片内含自己的操作按钮，用原生 <button> 会造成按钮嵌套（非法 HTML）
@@ -890,11 +1129,20 @@ export default function LLMPage() {
                             {h.label}
                           </Badge>
                         </div>
-                        <code className="mt-1 block truncate font-mono text-muted-foreground text-xs">{p.model}</code>
+                        {/* Source badge sits on the model line so long names never push the
+                            health badge onto a second row. */}
+                        <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                          <code className="truncate font-mono text-muted-foreground text-xs">{p.model}</code>
+                          <LLMSourceBadge profile={p} />
+                        </div>
+                        {llmSourceOf(p.base_url).kind === "openrouter" && (
+                          <ProviderQuickPick profile={p} onChanged={() => void load()} />
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 pl-6 text-muted-foreground text-xs">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 text-muted-foreground text-xs">
+                      <CacheHitBadge usage={usageByName.get(p.name)} check={p.cache_check} />
                       {p.api_key_hint && <span>{p.api_key_hint}</span>}
                       <span>
                         {p.rate_per_second}/s · {p.rate_per_minute}/min
@@ -946,6 +1194,11 @@ export default function LLMPage() {
                 </Card>
               );
             })}
+            {profiles.length > 0 && shownProfiles.length === 0 && (
+              <div className="col-span-full rounded-lg border border-dashed p-10 text-center text-muted-foreground text-sm">
+                {t("page.searchEmpty")}
+              </div>
+            )}
             {profiles.length === 0 && (
               <div className="col-span-full rounded-lg border border-dashed p-10 text-center text-muted-foreground text-sm">
                 {t("page.empty")}
@@ -957,10 +1210,110 @@ export default function LLMPage() {
         <TabsContent value="retry" className="mt-4">
           <RetryPolicyPanel />
         </TabsContent>
+
+        <TabsContent value="concurrency" className="mt-4">
+          <ProviderConcurrencyPanel profiles={profiles} />
+        </TabsContent>
       </Tabs>
 
       <ProfileSheet profile={editing} open={editOpen} onOpenChange={setEditOpen} onSaved={() => void load()} />
       <PoolSheet open={poolOpen} onOpenChange={setPoolOpen} pool={pool} onReload={loadPool} />
     </div>
+  );
+}
+
+// ProviderConcurrencyPanel sets a per-host cap on simultaneous in-flight LLM
+// requests. The cap is per provider host (new URL(base_url).host) and shared by
+// every profile on that host, because a provider's concurrency limit is per
+// account. Empty/0 = unlimited.
+function ProviderConcurrencyPanel({ profiles }: { profiles: LLMProfile[] }) {
+  const t = useTranslations("llmPage");
+  const [limits, setLimits] = React.useState<Record<string, number>>({});
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    api
+      .providerConcurrency()
+      .then(setLimits)
+      .catch(() => {
+        // keep empty; the user can still set values
+      });
+  }, []);
+
+  const hosts = React.useMemo(() => {
+    const count = new Map<string, number>();
+    for (const p of profiles) {
+      let h = "";
+      try {
+        h = p.base_url ? new URL(p.base_url).host : "";
+      } catch {
+        h = "";
+      }
+      if (h) count.set(h, (count.get(h) ?? 0) + 1);
+    }
+    return [...count.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [profiles]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const clean: Record<string, number> = {};
+      for (const [h, n] of Object.entries(limits)) {
+        if (Number.isFinite(n) && n > 0) clean[h] = Math.floor(n);
+      }
+      setLimits(await api.setProviderConcurrency(clean));
+      toast.success(t("concurrency.saved"));
+    } catch (e) {
+      toast.error(t("concurrency.saveFailed", { msg: (e as Error).message }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4 px-4 py-4">
+        <p className="text-muted-foreground text-sm">{t("concurrency.hint")}</p>
+        {hosts.length === 0 ? (
+          <p className="text-muted-foreground text-sm">{t("concurrency.empty")}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {hosts.map(([host, n]) => (
+              <div key={host} className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <span className="font-mono text-sm">{host}</span>{" "}
+                  <span className="text-muted-foreground text-xs">{t("concurrency.profileCount", { count: n })}</span>
+                </div>
+                <Input
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  className="h-8 w-24 tabular-nums"
+                  placeholder={t("concurrency.unlimited")}
+                  value={limits[host] ? String(limits[host]) : ""}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setLimits((cur) => {
+                      const next = { ...cur };
+                      const num = Number(v);
+                      if (!v || !Number.isFinite(num) || num <= 0) delete next[host];
+                      else next[host] = Math.floor(num);
+                      return next;
+                    });
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => void save()} disabled={saving}>
+            {saving ? <Spinner /> : null}
+            {t("concurrency.save")}
+          </Button>
+          <span className="text-muted-foreground text-xs">{t("concurrency.unlimitedNote")}</span>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
