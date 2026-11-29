@@ -17,6 +17,7 @@ The upstream ARTEX project's per-version release history (0.3.x and earlier) and
 
 ### Fixed
 
+- Finding zip export no longer truncates an over-long finding file name in the middle of a multi-byte character: the cut now steps back to a character boundary, so exported entries keep valid UTF-8 names and Windows Explorer no longer shows mojibake for findings titled in Korean/Chinese.
 - Distinguish task report loading failures from empty reports and offer a retry button. Late responses from a previous task cannot replace the current task report.
 
 ## [0.3.15-global.1] · 2026-10-14 · ARTEX-global transition release
