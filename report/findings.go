@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 )
@@ -136,7 +137,15 @@ func FindingFilename(f *db.DBFinding) string {
 	// 방어적 처리: 경로를 한 번 더 벗겨 zip slip 을 차단한다.
 	name = path.Base(name)
 	if len(name) > 120 {
-		name = name[:120]
+		// 120 바이트에서 자를 때 멀티바이트 문자를 가르지 않는다: 잘린 이름이
+		// 깨진 UTF-8 이 되면 zip 항목의 UTF-8 플래그가 사라져 Windows 탐색기가
+		// CP437 로 해석하고 파일 이름이 깨져 보인다. 경계에 걸린 문자는 통째로
+		// 버리고, 경계가 문자의 시작이면 그대로 120 바이트로 자른다.
+		cut := 120
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
 	}
 	return name + ".md"
 }
