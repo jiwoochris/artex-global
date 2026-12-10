@@ -1490,6 +1490,38 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// Testing a saved profile: the UI always posts the whole form, so it only ever
+	// omits the stored key. A scripted caller has no form and may send profile_id
+	// alone; backfill every unset field from the row so the call tests the profile
+	// that is actually stored instead of falling back to the Anthropic default
+	// (which produced a 401 "invalid x-api-key" for a perfectly valid OpenAI-compatible
+	// profile before this).
+	if req.ProfileID != nil {
+		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
+			if req.Provider == "" {
+				req.Provider = p.Format
+			}
+			if req.Model == "" {
+				req.Model = p.Model
+			}
+			if req.BaseURL == "" {
+				req.BaseURL = p.BaseURL
+			}
+			if req.Proxy == "" {
+				req.Proxy = p.Proxy
+			}
+			if req.ThinkingType == "" {
+				req.ThinkingType = p.ThinkingType
+			}
+			if req.ReasoningEffort == "" {
+				req.ReasoningEffort = p.ReasoningEffort
+			}
+			if req.Streaming == nil {
+				streaming := p.Streaming
+				req.Streaming = &streaming
+			}
+		}
+	}
 	cfg := agent.ConfigFrom(req.Provider, req.Model, req.BaseURL, req.APIKey, req.Proxy)
 	// mirror production: send the SAME thinking params so a provider that rejects the
 	// reasoning_effort/thinking field fails the test too (no false "test ok, run 400").
