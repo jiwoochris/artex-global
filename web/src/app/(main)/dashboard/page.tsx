@@ -17,6 +17,7 @@ import {
 import { useTranslations } from "next-intl";
 import { Bar, BarChart, CartesianGrid, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 
+import { CoevolutionDemo } from "@/components/coevolution-demo";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -503,6 +504,8 @@ export default function DashboardPage() {
           <p className="text-xs text-muted-foreground">{t("subtitle")}</p>
         </div>
       </div>
+
+      {MOCK && <CoevolutionDemo />}
 
       {/* ── Row 1: 5 stat cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
