@@ -16,19 +16,71 @@ const controls = [
   { ko: "복구 훈련", en: "Rehearse recovery" },
 ] as const;
 
-const initialRound = {
-  completed: 0,
-  pressure: 0,
-  maturity: [1, 1, 1],
-  residualPressure: null as number | null,
-};
+const scenarios = {
+  basic: {
+    title: { ko: "기본 훈련", en: "Basic exercise" },
+    brief: { ko: "", en: "" },
+    pressure: 0,
+    intensity: 4,
+  },
+  identity: {
+    title: { ko: "APT · 계정 이상 징후", en: "APT · Unusual account activity" },
+    brief: {
+      ko: "가상의 기관에서 평소와 다른 계정 활동이 발견됐습니다. 초기 단서를 놓치지 않도록 탐지 역량을 점검하세요.",
+      en: "A fictional organization reports unusual account activity. Review detection readiness so early signals are noticed.",
+    },
+    pressure: 0,
+    intensity: 5,
+  },
+  supplier: {
+    title: { ko: "APT · 공급업체 침해 통보", en: "APT · Supplier incident notice" },
+    brief: {
+      ko: "가상의 공급업체가 침해를 통보했습니다. 연동 업무에 미치는 영향을 줄일 수 있도록 격리 역량을 점검하세요.",
+      en: "A fictional supplier reports a compromise. Review containment readiness to limit disruption to connected operations.",
+    },
+    pressure: 1,
+    intensity: 6,
+  },
+  continuity: {
+    title: { ko: "APT · 핵심 서비스 중단", en: "APT · Critical service outage" },
+    brief: {
+      ko: "가상의 핵심 서비스가 중단됐습니다. 백업과 복구 절차를 점검해 업무 재개에 대비하세요.",
+      en: "A fictional critical service is unavailable. Review backup and recovery readiness to resume operations.",
+    },
+    pressure: 2,
+    intensity: 7,
+  },
+} as const;
 
-function readRound(): typeof initialRound | null {
-  const saved = getLocalStorageValue(storageKey);
+type Scenario = keyof typeof scenarios;
+const scenarioKeys = Object.keys(scenarios) as Scenario[];
+const scenarioStorageKey = "artex_coevolution_scenario";
+
+function isScenario(value: string | null): value is Scenario {
+  return scenarioKeys.some((key) => key === value);
+}
+
+function roundStorageKey(scenario: Scenario) {
+  return scenario === "basic" ? storageKey : `${storageKey}:${scenario}`;
+}
+
+function initialRound(scenario: Scenario) {
+  return {
+    completed: 0,
+    pressure: scenarios[scenario].pressure as number,
+    maturity: [1, 1, 1],
+    residualPressure: null as number | null,
+  };
+}
+
+type Round = ReturnType<typeof initialRound>;
+
+function readRound(scenario: Scenario): Round | null {
+  const saved = getLocalStorageValue(roundStorageKey(scenario));
   if (!saved) return null;
 
   try {
-    const round: Partial<typeof initialRound> | null = JSON.parse(saved);
+    const round: Partial<Round> | null = JSON.parse(saved);
     if (
       round &&
       typeof round.completed === "number" &&
@@ -45,7 +97,7 @@ function readRound(): typeof initialRound | null {
         (typeof round.residualPressure === "number" &&
           Number.isInteger(round.residualPressure) &&
           round.residualPressure >= 0 &&
-          round.residualPressure <= 3))
+          round.residualPressure < scenarios[scenario].intensity))
     ) {
       return {
         completed: round.completed,
@@ -62,18 +114,28 @@ function readRound(): typeof initialRound | null {
 
 export function CoevolutionDemo() {
   const korean = useLocale() === "ko";
-  const [savedRound, setSavedRound] = useState<typeof initialRound | null>(null);
+  const language = korean ? "ko" : "en";
+  const [session, setSession] = useState<{ scenario: Scenario; round: Round } | null>(null);
   const [selected, setSelected] = useState(0);
-  const round = savedRound ?? initialRound;
+  const scenario = session?.scenario ?? "basic";
+  const round = session?.round ?? initialRound(scenario);
   const pressure = controls[round.pressure];
 
   useEffect(() => {
     function restoreRound() {
-      setSavedRound(readRound() ?? initialRound);
+      const saved = getLocalStorageValue(scenarioStorageKey);
+      const scenario = isScenario(saved) ? saved : "basic";
+      setSession({ scenario, round: readRound(scenario) ?? initialRound(scenario) });
     }
 
     function onStorage(event: StorageEvent) {
-      if (event.key === storageKey || event.key === null) restoreRound();
+      if (
+        event.key === null ||
+        event.key === scenarioStorageKey ||
+        scenarioKeys.some((key) => event.key === roundStorageKey(key))
+      ) {
+        restoreRound();
+      }
     }
 
     restoreRound();
@@ -81,15 +143,22 @@ export function CoevolutionDemo() {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  function saveRound(nextRound: typeof initialRound) {
-    setLocalStorageValue(storageKey, JSON.stringify(nextRound));
-    setSavedRound(nextRound);
+  function selectScenario(value: string) {
+    if (!isScenario(value)) return;
+    setLocalStorageValue(scenarioStorageKey, value);
+    setSession({ scenario: value, round: readRound(value) ?? initialRound(value) });
+    setSelected(0);
+  }
+
+  function saveRound(nextRound: Round) {
+    setLocalStorageValue(roundStorageKey(scenario), JSON.stringify(nextRound));
+    setSession({ scenario, round: nextRound });
   }
 
   function runRound() {
-    const previous = readRound() ?? round;
+    const previous = readRound(scenario) ?? round;
     const maturity = previous.maturity.map((level, index) => level + Number(index === selected));
-    const residualPressure = Math.max(0, 4 - maturity[previous.pressure]);
+    const residualPressure = Math.max(0, scenarios[scenario].intensity - maturity[previous.pressure]);
     // The next round emphasizes the weakest control. Rotate among ties.
     const nextPressure =
       [1, 2, 3]
@@ -114,6 +183,27 @@ export function CoevolutionDemo() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        <label className="flex w-fit flex-col gap-1 text-sm">
+          {korean ? "훈련 시나리오" : "Exercise scenario"}
+          <select
+            className="rounded-md border bg-background px-3 py-2"
+            value={scenario}
+            disabled={!session}
+            onChange={(event) => selectScenario(event.target.value)}
+          >
+            <option value="basic">{scenarios.basic.title[language]}</option>
+            <optgroup label={korean ? "APT 시나리오 팩" : "APT scenario pack"}>
+              {scenarioKeys
+                .filter((key) => key !== "basic")
+                .map((key) => (
+                  <option key={key} value={key}>
+                    {scenarios[key].title[language]}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+        </label>
+        {scenario !== "basic" && <p className="text-muted-foreground text-sm">{scenarios[scenario].brief[language]}</p>}
         <p className="text-sm" aria-live="polite">
           {korean
             ? `라운드 ${round.completed + 1} · 가상 위협 영역 ${pressure.ko}`
@@ -138,14 +228,14 @@ export function CoevolutionDemo() {
           ))}
         </fieldset>
         <div className="flex gap-2">
-          <Button disabled={!savedRound} onClick={runRound}>
+          <Button disabled={!session} onClick={runRound}>
             {korean ? "라운드 진행" : "Run round"}
           </Button>
           <Button
             variant="outline"
             disabled={round.completed === 0}
             onClick={() => {
-              saveRound(initialRound);
+              saveRound(initialRound(scenario));
               setSelected(0);
             }}
           >
