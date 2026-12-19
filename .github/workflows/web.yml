@@ -44,7 +44,19 @@ jobs:
         run: npm ci
       - name: 단위 테스트 (머지 게이트 · vitest)
         # 순수 로직(getInitials/formatCurrency, i18n config, statusMeta)과 i18n 키 정합성 회귀를 머지 전에 잡는다.
-        run: npm run test -- --run
+        run: npm run test -- --run --exclude src/lib/mock/defense-replay.test.ts --exclude src/lib/mock/defense-playbook.test.ts
+      - name: 방어 훈련 탐지·대응 회귀 검사
+        run: npm run test -- --run src/lib/mock/defense-replay.test.ts src/lib/mock/defense-playbook.test.ts
+      - name: 방어 훈련 종합 판정 보고서
+        if: ${{ !cancelled() }}
+        run: npm run check:defense -- "$RUNNER_TEMP/artex-defense-readiness.json"
+      - name: 방어 훈련 보고서 보관
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: artex-defense-readiness
+          path: ${{ runner.temp }}/artex-defense-readiness.json
+          if-no-files-found: ignore
       - name: i18n 로케일 키 정합성 (머지 게이트 · ko 기준 5개 로케일 일치)
         # ko.json 을 기준으로 en/zh/es/ja 의 키 집합이 완전히 같은지 검사한다(누락·추가 모두 실패).
         run: npm run check:i18n

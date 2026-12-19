@@ -73,3 +73,17 @@ func TestParseVerdictKeepsCompleteChineseExplanation(t *testing.T) {
 		t.Fatal("accepted unbounded explanation")
 	}
 }
+
+func TestEffectiveJudgePromptCanonicalContractOrder(t *testing.T) {
+	for _, body := range []string{
+		DefaultJudgePrompt,
+		"custom policy\n\n" + JudgeOutputContract + "\n\npolicy continuation\n\n" + JudgeContextBoundary,
+	} {
+		prompt := EffectiveJudgePrompt(body)
+		wantTail := JudgeContextBoundary + "\n\n" + JudgeOutputContract
+		if !strings.HasSuffix(prompt, wantTail) || strings.Count(prompt, JudgeContextBoundary) != 1 ||
+			strings.Count(prompt, JudgeOutputContract) != 1 || EffectiveJudgePrompt(prompt) != prompt {
+			t.Fatal("review contract must appear exactly once, at the end, with input before output")
+		}
+	}
+}

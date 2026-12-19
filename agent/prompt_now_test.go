@@ -65,3 +65,35 @@ func TestChatUnknownVarFallsBack(t *testing.T) {
 		t.Fatalf("expected fallback to DefaultAssistantPrompt, got: %q", out)
 	}
 }
+
+func TestReporterPromptRuntimeContract(t *testing.T) {
+	previousPrompt, previousLanguage := PromptOverride, OutputLanguage
+	t.Cleanup(func() { PromptOverride, OutputLanguage = previousPrompt, previousLanguage })
+	OutputLanguage = func() string { return "ko" }
+
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "built in", want: ReporterDefaultPrompt},
+		{name: "saved body", body: "saved report format at {{.DataDir}}", want: "saved report format at /app/data"},
+		{name: "broken saved body", body: "{{.Missing}}", want: ReporterDefaultPrompt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			PromptOverride = func(key string) (string, bool) {
+				return tc.body, key == "reporter" && tc.body != ""
+			}
+			out := chatSystem("reporter", "/app/data", "/app/session")
+			if !strings.HasPrefix(out, tc.want) || strings.Count(out, reporterRuntimeContract) != 1 {
+				t.Fatalf("reporter body or runtime contract missing from assembled prompt")
+			}
+			if !strings.HasSuffix(out, langDirective("ko")) {
+				t.Fatal("locale contract must remain the final segment")
+			}
+			if strings.Contains(chatSystem("custom", "/app/data", "/app/session"), reporterRuntimeContract) {
+				t.Fatal("reporter contract leaked into a different agent role")
+			}
+		})
+	}
+}
