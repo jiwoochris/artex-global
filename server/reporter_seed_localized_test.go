@@ -1,6 +1,11 @@
 package server
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/Autumn-27/artex/agent"
+)
 
 // TestReporterSeedLabelsLocalized 는 시드되는 reporter 에이전트의 표시 전용 라벨
 // (reporterAgentName·reporterAgentDescription)이 한국어로 유지되는지 지키는 회귀 방어
@@ -15,4 +20,33 @@ import "testing"
 func TestReporterSeedLabelsLocalized(t *testing.T) {
 	assertKoreanError(t, "reporter_name", reporterAgentName)
 	assertKoreanError(t, "reporter_description", reporterAgentDescription)
+}
+
+func TestKoreanReporterMixedScriptGate(t *testing.T) {
+	for _, tc := range []struct {
+		role, lang, report string
+		block              bool
+	}{
+		{"reporter", "ko", "## 검수 조건\n확인 결과는 EV-N2에 기록했습니다.", false},
+		{"reporter", "ko", "## 검수 조건\n임계값과处置级别을 검토하세요.", true},
+		{"reporter", "zh", "## 修复建议", false},
+		{"reporter", "ja", "## 修正条件", false},
+		{"custom", "ko", "## 参考資料", false},
+	} {
+		if got := koreanReporterHasMixedScript(tc.role, tc.lang, tc.report); got != tc.block {
+			t.Errorf("%s/%s: block=%v, want %v", tc.role, tc.lang, got, tc.block)
+		}
+	}
+}
+
+func TestKoreanReporterWriteRejectsBeforePersistence(t *testing.T) {
+	s := &Server{}
+	s.outputLang.Store("ko")
+	ctx := agent.WithRunInfo(t.Context(), agent.RunInfo{AgentKey: "reporter"})
+	result := workflowCall(t, ctx, s.toolUpdateFindingReport(), map[string]any{
+		"finding_id": 501, "evidence_version": 8, "report": "## 검수 조건\n处置级别을 확인합니다.",
+	}, true)
+	if !strings.Contains(result, "한자가 섞여 저장하지 않았습니다") {
+		t.Fatalf("expected a localized correction request, got %s", result)
+	}
 }

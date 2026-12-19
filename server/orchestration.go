@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -423,11 +424,18 @@ func (s *Server) toolGetTaskNodeDetail() actool.CoreTool {
 // finding_id is the id report_finding returned ("finding recorded: <id>", the
 // finding node id). The write (SetFindingReportByNodeID) is keyed by node_id and
 // task-agnostic, so this host tool needs no task_id / exploration store.
+// koreanReporterHasMixedScript checks the reporter's localized report prose.
+func koreanReporterHasMixedScript(agentKey, language, markdown string) bool {
+	return agentKey == "reporter" && language == "ko" && strings.ContainsFunc(markdown, func(r rune) bool {
+		return unicode.Is(unicode.Han, r)
+	})
+}
+
 func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 	return wrTool("update_finding_report",
-		"为已登记的漏洞写入/更新【详细报告】(Markdown 全文,整段覆盖旧内容)。finding_id 传 report_finding 返回的那个 id(\"finding recorded: <id>\" 里的数字)。报告建议包含:漏洞概述、影响与危害、复现步骤、证据/PoC、修复建议。",
+		"为已登记的发现保存面向修复的 Markdown 报告（覆盖全文）。说明已观察影响、证据来源、限制与修复验收条件。finding_id 参数使用 finding_node_id，不能使用独立发现记录的 ID。",
 		objSchema(map[string]any{
-			"finding_id":       map[string]any{"type": "integer", "description": "目标漏洞 id(report_finding 返回的 id)"},
+			"finding_id":       map[string]any{"type": "integer", "description": "report_finding 返回的 finding_node_id（探索节点 ID），不是独立记录 finding_id"},
 			"report":           strParam("详细报告全文,Markdown 格式"),
 			"evidence_version": map[string]any{"type": "integer", "description": "get_finding_traffic 返回的证据 version；用于防止报告覆盖新的证据变更"},
 		}, "finding_id", "report"),
@@ -441,6 +449,9 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			nodeID := parseProfileID(a.FindingID) // 复用「数字或数字字符串」解析
 			if nodeID <= 0 {
 				return actool.Errorf("finding_id 无效"), nil
+			}
+			if koreanReporterHasMixedScript(agent.RunInfoFrom(ctx).AgentKey, s.outputLanguage(), a.Report) {
+				return actool.Errorf("한국어 보고서에 한자가 섞여 저장하지 않았습니다. 제목과 본문의 한자 표현을 한국어로 고치고, 한자가 있는 원문은 증거 ID로 참조하세요. 같은 노드 ID와 확인한 증거 버전으로 다시 저장하세요."), nil
 			}
 			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
 			if err != nil {
@@ -487,6 +498,7 @@ func (s *Server) seedOrchestrationTools() {
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, autoAgents)
 	}
 	s.refreshBuiltinToolSchemas()
+	s.refreshReporterWriteTool()
 	s.seedAutoDefaultBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
@@ -506,6 +518,27 @@ func (s *Server) seedOrchestrationTools() {
 	// 注：pentest 的默认工具绑定无需迁移——BuiltinToolSeeds 在全新初始化时就把
 	// list_assets/insert_assets/report_finding/list_findings/list_companies 连同
 	// pentest 一起 seed 好了（项目尚无旧库，不做迁移）。
+}
+
+// Refresh the reporter schema on existing databases without refreshing unrelated tools or bindings.
+func (s *Server) refreshReporterWriteTool() {
+	const flag = "reporter_write_tool_contract_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	tool := s.toolUpdateFindingReport()
+	schema, err := json.Marshal(tool.InputSchema())
+	if err != nil {
+		log.Printf("[tools] marshal reporter write schema: %v", err)
+		return
+	}
+	if err := s.m.pg.RefreshToolDefaults(tool.Name(), tool.Description(), schema); err != nil {
+		log.Printf("[tools] refresh reporter write contract: %v", err)
+		return
+	}
+	if err := s.m.pg.SetSetting(flag, "true"); err != nil {
+		log.Printf("[tools] record reporter write contract migration: %v", err)
+	}
 }
 
 // refreshBuiltinToolSchemas propagates code schema/description changes on the

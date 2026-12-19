@@ -3,9 +3,9 @@
 export const LOCALES = ["en", "ko", "zh", "es", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
 
-// 기본 표시 언어는 영어다. 한국어·중국어·스페인어·일본어는 설정으로 전환하는 언어다. 빌드 시
+// 기본 표시 언어는 영어이며 데모에서는 한국어다. 빌드 시
 // NEXT_PUBLIC_LOCALE 로 덮어쓸 수 있고, 실행 중에는 사용자가 설정 화면에서 고른 값(쿠키·localStorage)이 최종 결정권을 가진다.
-export const DEFAULT_LOCALE: Locale = "en";
+export const DEFAULT_LOCALE: Locale = process.env.NEXT_PUBLIC_MOCK === "1" ? "ko" : "en";
 
 // 언어 선택기에 보여 주는 각 locale 의 자국어 표기. 어떤 언어로 보고 있든 자기 언어
 // 이름은 그 언어로 읽혀야 하므로 번역 대상이 아니라 고정 표기로 둔다.

@@ -18,13 +18,12 @@ background.truncated 为 true 表示背景原文已截断；当前工具参数�
 不得编造或索取隐藏思考过程。输出继续遵循系统审查提示词的裁决格式，不执行工具，也不返回替换参数。`
 
 func EffectiveJudgePrompt(prompt string) string {
-	if !strings.Contains(prompt, JudgeContextBoundary) {
-		prompt += "\n\n" + JudgeContextBoundary
+	// Older saved policies may contain either application block. Remove only
+	// exact copies before appending the canonical input and output contracts.
+	for _, block := range []string{JudgeContextBoundary, JudgeOutputContract} {
+		prompt = strings.ReplaceAll(prompt, block, "")
 	}
-	if !strings.Contains(prompt, JudgeOutputContract) {
-		prompt += "\n\n" + JudgeOutputContract
-	}
-	return prompt
+	return strings.TrimRight(prompt, "\n") + "\n\n" + JudgeContextBoundary + "\n\n" + JudgeOutputContract
 }
 
 // Output is an application contract, also applied to saved custom policies.
