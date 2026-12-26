@@ -1,0 +1,17 @@
+# Local override (auto-merged by `docker compose`).
+#
+# Runs the locally built English/Indonesia internal image produced by
+# Dockerfile.local instead of the published ghcr image. Only the `artex`
+# service is affected; postgres keeps its upstream image.
+#
+# Rebuild after changing Go source:
+#   docker build -f Dockerfile.local -t artex-global:local-en .
+#   docker compose up -d
+#
+# To go back to the published image, delete this file (or run
+# `docker compose -f docker-compose.yml up -d` to ignore the override).
+services:
+  artex:
+    image: artex-global:local-en
+    # Never try to pull this tag from a registry — it only exists locally.
+    pull_policy: never

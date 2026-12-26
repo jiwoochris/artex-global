@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+#
+# Local build for the Indonesia/English internal edition.
+#
+# Self-contained: needs neither Go nor Node on the host. It rebuilds the
+# static frontend and the Go binary (with the embedded UI), then layers the
+# fresh binary on top of the already-published runtime image so the heavy
+# Playwright / recon-tooling layers are reused rather than rebuilt.
+#
+#   docker build -f Dockerfile.local -t artex-global:local-en .
+#
+# The base image tag below must match what docker-compose runs.
+
+# --- Stage 1: build the static Next.js UI -> /web/out ------------------------
+FROM node:20-bookworm AS webbuild
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build:static
+
+# --- Stage 2: compile the Go binary with the embedded UI ---------------------
+FROM golang:1.26-bookworm AS gobuild
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# Embed the freshly built static UI (server/webui_embed.go: //go:embed all:webui/dist).
+COPY --from=webbuild /web/out ./server/webui/dist
+RUN CGO_ENABLED=0 GOARCH=amd64 go build -tags embedui -o /out/artex ./cmd/artex
+
+# --- Stage 3: runtime = published image with only the binary swapped ---------
+FROM ghcr.io/jiwoochris/artex-global:latest
+COPY --from=gobuild /out/artex /app/artex
